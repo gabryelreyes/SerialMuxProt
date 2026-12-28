@@ -65,6 +65,7 @@ static void testDataSend();
 static void testEventCallbacks();
 static void testEventCallbacksOnStateChangeOnly();
 static void testEventCallbackRegisteredWhileSynced();
+static void testEmptyChannelName();
 
 /******************************************************************************
  * Local Variables
@@ -135,6 +136,7 @@ static void loop()
     RUN_TEST(testEventCallbacks);
     RUN_TEST(testEventCallbacksOnStateChangeOnly);
     RUN_TEST(testEventCallbackRegisteredWhileSynced);
+    RUN_TEST(testEmptyChannelName);
 
     UNITY_END();
 
@@ -680,4 +682,18 @@ static void testEventCallbackRegisteredWhileSynced()
 
     gTestStream.flushInputBuffer();
     gTestStream.flushOutputBuffer();
+}
+
+/**
+ * Test that an empty channel name does not resolve to an unused channel.
+ */
+static void testEmptyChannelName()
+{
+    SerialMuxProtServer<2U> testSerialMuxProtServer(gTestStream);
+
+    TEST_ASSERT_EQUAL_UINT8(0U, testSerialMuxProtServer.getTxChannelNumber(""));
+
+    TEST_ASSERT_EQUAL_UINT8(1U, testSerialMuxProtServer.createChannel("TEST", 1U));
+    TEST_ASSERT_EQUAL_UINT8(0U, testSerialMuxProtServer.getTxChannelNumber(""));
+    TEST_ASSERT_EQUAL_UINT8(1U, testSerialMuxProtServer.getTxChannelNumber("TEST"));
 }

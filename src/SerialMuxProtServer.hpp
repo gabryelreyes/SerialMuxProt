@@ -165,7 +165,8 @@ public:
     {
         uint8_t idx = tMaxChannels;
 
-        if (nullptr != channelName)
+        /* An empty name would match every unused channel. */
+        if ((nullptr != channelName) && ('\0' != channelName[0U]))
         {
             for (idx = 0U; idx < tMaxChannels; idx++)
             {
