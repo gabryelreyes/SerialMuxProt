@@ -93,7 +93,8 @@ public:
         m_numberOfPendingChannels(0U),
         m_userData(userData),
         m_onSynced(nullptr),
-        m_onDeSynced(nullptr)
+        m_onDeSynced(nullptr),
+        m_isSyncNotificationActive(false)
     {
     }
 
@@ -215,6 +216,10 @@ public:
 
     /**
      * Suscribe to a Channel to receive the incoming data.
+     * If the server is synced, the subscription request is written to the stream by this call.
+     * If writing fails, the server is no longer synced and the DeSynced callback is called from this call.
+     * Otherwise, and in case of a failure, the request is sent with the next SYNC_RSP.
+     * Call it from the same context as process().
      * @param[in] channelName Name of the Channel to suscribe to.
      * @param[in] callback Callback to return the incoming data.
      */
@@ -243,7 +248,8 @@ public:
                     m_numberOfPendingChannels++;
 
                     /* If synced, the subscription is requested now instead of with the next SYNC_RSP. */
-                    if ((true == m_isSynced) && (false == requestSubscription(m_pendingSuscribeChannels[idx])))
+                    if ((true == m_isSynced) && (false == m_isSyncNotificationActive) &&
+                        (false == requestSubscription(m_pendingSuscribeChannels[idx])))
                     {
                         /* Out-of-Sync on failed send. */
                         setSyncedState(false);
@@ -358,7 +364,11 @@ private:
         if (rcvTimestamp == m_lastSyncCommand)
         {
             m_lastSyncResponse = m_lastSyncCommand;
+
+            /* A subscription made in the Synced callback is requested once, with the pending subscriptions. */
+            m_isSyncNotificationActive = true;
             setSyncedState(true);
+            m_isSyncNotificationActive = false;
 
             /* Manage Pending Subscriptions. */
             managePendingSubscriptions();
@@ -860,6 +870,12 @@ private:
      * On-desynced callback.
      */
     EventCallback m_onDeSynced;
+
+    /**
+     * True while the SYNC_RSP command notifies the sync state.
+     * Subscriptions made in this time are requested with the other pending subscriptions.
+     */
+    bool m_isSyncNotificationActive;
 
 private:
     /* Not allowed. */

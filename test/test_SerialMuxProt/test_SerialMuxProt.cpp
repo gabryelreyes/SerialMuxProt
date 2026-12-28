@@ -71,6 +71,7 @@ static void testRxChannelOutOfRange();
 static void testSubscribeWhilePending();
 static void testSubscribeWhileSynced();
 static void testSubscribeWhileSyncedRequestsOnlyNewChannel();
+static void testSubscribeInSyncedCallbackRequestsOnce();
 static void pushControlFrame(uint8_t command, uint32_t timestamp, uint8_t channelNumber, const char* channelName);
 
 /******************************************************************************
@@ -148,6 +149,7 @@ static void loop()
     RUN_TEST(testSubscribeWhilePending);
     RUN_TEST(testSubscribeWhileSynced);
     RUN_TEST(testSubscribeWhileSyncedRequestsOnlyNewChannel);
+    RUN_TEST(testSubscribeInSyncedCallbackRequestsOnce);
 
     UNITY_END();
 
@@ -926,6 +928,38 @@ static void testSubscribeWhileSyncedRequestsOnlyNewChannel()
 
     gTestStream.m_writeCount = 0U;
     testSerialMuxProtServer.subscribeToChannel("TWO", testChannelCallback);
+
+    TEST_ASSERT_EQUAL_UINT32(1U, gTestStream.m_writeCount);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(expectedScrb, gTestStream.m_outputBuffer, controlChannelFrameLength);
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+}
+
+/**
+ * Test that a subscription made inside the Synced callback is requested once,
+ * and not by the subscription and again by the handling of the SYNC_RSP.
+ */
+static void testSubscribeInSyncedCallbackRequestsOnce()
+{
+    SerialMuxProtServer<2U> testSerialMuxProtServer(gTestStream);
+    uint8_t expectedScrb[MAX_FRAME_LEN] = {0x00, 0x10, 0xF4, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 'O', 'N', 'E'};
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+
+    testSerialMuxProtServer.setUserData(&testSerialMuxProtServer);
+    TEST_ASSERT_TRUE(testSerialMuxProtServer.registerOnSyncedCallback([](void* userData) {
+        SerialMuxProtServer<2U>* server = static_cast<SerialMuxProtServer<2U>*>(userData);
+
+        gTestStream.m_writeCount = 0U;
+        server->subscribeToChannel("ONE", testChannelCallback);
+    }));
+
+    /* Sync */
+    pushControlFrame(COMMANDS::SYNC_RSP, 0U, 0U, nullptr);
+    testSerialMuxProtServer.process(1U);
+    TEST_ASSERT_TRUE(testSerialMuxProtServer.isSynced());
 
     TEST_ASSERT_EQUAL_UINT32(1U, gTestStream.m_writeCount);
     TEST_ASSERT_EQUAL_UINT8_ARRAY(expectedScrb, gTestStream.m_outputBuffer, controlChannelFrameLength);
