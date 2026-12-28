@@ -68,7 +68,6 @@ namespace
 {
 
     static_assert((1U <= SMP_MAX_CHANNELS) && (UINT8_MAX >= SMP_MAX_CHANNELS), "SMP_MAX_CHANNELS must be in 1..255.");
-    static_assert(UINT8_MAX >= MAX_DATA_LEN, "MAX_DATA_LEN must fit in the DLC field of the frame.");
 
     /** Number of channels of the server. */
     const size_t MAX_CHANNELS = SMP_MAX_CHANNELS;

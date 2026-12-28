@@ -258,9 +258,6 @@ def test_stream_returning_too_many_bytes_is_truncated():
 
 def test_oversized_payload_length_is_never_read():
     """A header announcing more than MAX_DATA_LEN bytes is discarded."""
-    if SerialMuxProt.MAX_DATA_LEN >= 255:
-        pytest.skip("every payload length of a frame is valid in this build")
-
     stream = Pipe()
     server = Server(stream)
 
@@ -272,6 +269,9 @@ def test_oversized_payload_length_is_never_read():
 
 def test_frame_on_channel_above_maximum_is_ignored():
     """A valid frame with a channel number the server cannot have is dropped."""
+    if SerialMuxProt.MAX_CHANNELS >= 255:
+        pytest.skip("every channel number of a frame is valid in this build")
+
     stream = Pipe()
     server = Server(stream)
     received = []
@@ -313,6 +313,34 @@ def test_subscription_made_while_another_is_pending_is_kept():
     bus.run(5)
 
     assert sorted(received) == ["FIRST", "LATECHAN", "NEW"]
+
+
+def test_largest_payload_is_transferred():
+    """A payload of MAX_DATA_LEN bytes arrives unchanged."""
+    stream_a, stream_b = link()
+    publisher, subscriber = Server(stream_a), Server(stream_b)
+    bus = Bus(publisher, subscriber)
+    payload = bytes(index % 256 for index in range(SerialMuxProt.MAX_DATA_LEN))
+    received = []
+
+    assert publisher.create_channel("BIG", SerialMuxProt.MAX_DATA_LEN) == 1
+    subscriber.subscribe_to_channel("BIG", received.append)
+    bus.run()
+
+    assert publisher.send_data("BIG", payload) is True
+    bus.run(5)
+
+    assert received == [payload]
+
+
+def test_all_channels_can_be_created():
+    """MAX_CHANNELS channels can be created, one more cannot."""
+    server = Server(Pipe())
+
+    for number in range(1, SerialMuxProt.MAX_CHANNELS + 1):
+        assert server.create_channel(f"C{number}", 1) == number
+
+    assert server.create_channel("ONE_MORE", 1) == 0
 
 
 def test_subscription_name_is_validated():

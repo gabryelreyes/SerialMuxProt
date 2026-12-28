@@ -4,15 +4,15 @@ project(SerialMuxProt LANGUAGES CXX)
 # Builds the native Python module "SerialMuxProt._core".
 # Usually driven by pip through scikit-build-core, see pyproject.toml.
 
-set(SMP_MAX_CHANNELS 10 CACHE STRING "Maximum number of channels of the Python server (1..255)")
-set(SMP_MAX_DATA_LEN 32 CACHE STRING "Maximum payload length in bytes, MAX_DATA_LEN of the library (16..255)")
+set(SMP_MAX_CHANNELS 255 CACHE STRING "Maximum number of channels of the Python server (1..255)")
+set(SMP_MAX_DATA_LEN 251 CACHE STRING "Maximum payload length in bytes, MAX_DATA_LEN of the library (16..251)")
 
 if(SMP_MAX_CHANNELS LESS 1 OR SMP_MAX_CHANNELS GREATER 255)
     message(FATAL_ERROR "SMP_MAX_CHANNELS must be in 1..255, got ${SMP_MAX_CHANNELS}")
 endif()
 
-if(SMP_MAX_DATA_LEN LESS 16 OR SMP_MAX_DATA_LEN GREATER 255)
-    message(FATAL_ERROR "SMP_MAX_DATA_LEN must be in 16..255, got ${SMP_MAX_DATA_LEN}")
+if(SMP_MAX_DATA_LEN LESS 16 OR SMP_MAX_DATA_LEN GREATER 251)
+    message(FATAL_ERROR "SMP_MAX_DATA_LEN must be in 16..251, got ${SMP_MAX_DATA_LEN}")
 endif()
 
 set(CMAKE_CXX_STANDARD 14 CACHE STRING "C++ version selection")

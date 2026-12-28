@@ -45,7 +45,7 @@ The Python package wraps the C++ library with [pybind11](https://github.com/pybi
 pip install .
 ```
 
-- The number of channels and the maximum data length are fixed at build time. The defaults are 10 channels and 32 bytes:
+- The number of channels and the maximum data length are fixed at build time. The defaults are 255 channels and 251 bytes, the maxima of the protocol, so that the module works with every firmware configuration. Other values can be set:
 
 ```bash
 pip install . -C cmake.define.SMP_MAX_CHANNELS=20 -C cmake.define.SMP_MAX_DATA_LEN=36
@@ -287,7 +287,7 @@ A sample file can be found in [here](examples/SerialMuxChannels.h).
 
 ## Maximum Data Length
 
-Per default, the `MAX_DATA_LEN` is set in `src\SerialMuxProtCommon.hpp` to a reasonable value of 32 bytes. If your application requires a larger frame size, you can redefine this variable using compiler defines.
+Per default, the `MAX_DATA_LEN` is set in `src\SerialMuxProtCommon.hpp` to a reasonable value of 32 bytes. If your application requires a larger frame size, you can redefine this variable using compiler defines. The maximum is 251 bytes.
 
 ```bash
 -DMAX_DATA_LEN=100
