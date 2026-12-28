@@ -7,7 +7,7 @@ name = "SerialMuxProt"
 version = "2.3.0"
 description = "Communication Protocol based on Streams. Uses Multiplexing to differentiate data channels."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 authors = [
     { name = "gabryelreyes", email = "gabryelrdiaz@gmail.com" }
 ]
@@ -15,7 +15,6 @@ license = {text = "MIT"}
 classifiers = [
     "License :: OSI Approved :: MIT License",
     "Programming Language :: C++",
-    "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
