@@ -1,5 +1,5 @@
 [build-system]
-requires = ["scikit-build-core>=0.10", "pybind11>=3.0"]
+requires = ["scikit-build-core>=0.11", "pybind11>=3.0"]
 build-backend = "scikit_build_core.build"
 
 [project]
@@ -11,14 +11,18 @@ requires-python = ">=3.10"
 authors = [
     { name = "gabryelreyes", email = "gabryelrdiaz@gmail.com" }
 ]
-license = {text = "MIT"}
+license = "MIT"
+license-files = ["LICENSE"]
 classifiers = [
-    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
     "Programming Language :: C++",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13"
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14"
 ]
 
 [project.optional-dependencies]
@@ -39,6 +43,20 @@ tracker = "https://github.com/gabryelreyes/SerialMuxProt"
 minimum-version = "build-system.requires"
 build-dir = "build/{wheel_tag}"
 wheel.packages = ["python/SerialMuxProt/src/SerialMuxProt"]
+sdist.exclude = [
+    ".github",
+    ".vscode",
+    ".clang-format",
+    "doc",
+    "docs",
+    "examples",
+    "test",
+    "platformio.ini",
+    "library.json",
+    "requirements.txt",
+    "python/SerialMuxProt/examples",
+    "python/SerialMuxProt/doc"
+]
 
 # MinGW is the default compiler on Windows. gcc and mingw32-make must be on the PATH.
 # Another generator can be selected with: pip install . -C cmake.args="-G<generator>"
@@ -56,3 +74,6 @@ build = "cp*"
 skip = ["*-win32", "cp*t-*"]
 test-extras = ["test"]
 test-command = "pytest {project}/python/SerialMuxProt/tests"
+
+[tool.cibuildwheel.macos]
+archs = ["x86_64", "arm64"]
