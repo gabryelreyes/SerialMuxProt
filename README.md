@@ -27,14 +27,14 @@ It is originally being developed for the communication between the [RadonUlzer](
 - Using PlatformIO CLI:
 
 ```bash
-pio pkg install --library "gabryelreyes/SerialMuxProt@^2.0.0"
+pio pkg install --library "gabryelreyes/SerialMuxProt@^3.0.0"
 ```
 
 - Adding library to `lib_deps` manually:
 
 ```ini
 lib_deps =
-    gabryelreyes/SerialMuxProt@^2.0.0
+    gabryelreyes/SerialMuxProt@^3.0.0
 ```
 
 ### Python Installation
@@ -45,6 +45,12 @@ The Python package wraps the C++ library with [pybind11](https://github.com/pybi
 
 ```bash
 pip install .
+```
+
+- Or install a release without cloning the repository:
+
+```bash
+pip install "git+https://github.com/gabryelreyes/SerialMuxProt@v3.0.0"
 ```
 
 - The number of channels and the maximum data length are fixed at build time. The defaults are 255 channels and 251 bytes, the maxima of the protocol, so that the module works with every firmware configuration. Other values can be set:
