@@ -28,5 +28,7 @@
 # Imports
 ################################################################################
 
-from .server import Server
+from ._core import Server, MAX_CHANNELS, MAX_DATA_LEN, CHANNEL_NAME_MAX_LEN
 from .stream import Stream
+
+__all__ = ["Server", "Stream", "MAX_CHANNELS", "MAX_DATA_LEN", "CHANNEL_NAME_MAX_LEN"]

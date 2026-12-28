@@ -1,4 +1,8 @@
-""" Serial Multiplexer Protocol (SerialMuxProt) for lightweight communication. """
+""" Serial Multiplexer Protocol (SerialMuxProt) for lightweight communication.
+
+Deprecated pure Python implementation of the server.
+Use SerialMuxProt.Server instead, which wraps the C++ library.
+"""
 
 # MIT License
 #
@@ -28,6 +32,7 @@
 # Imports
 ################################################################################
 
+import warnings
 from dataclasses import dataclass
 from struct import Struct
 from .stream import Stream
@@ -152,9 +157,18 @@ class RxData:
 
 
 class Server:
-    """ SerialMuxProt Server """
+    """ SerialMuxProt Server
+
+    Deprecated: use SerialMuxProt.Server, which wraps the C++ library.
+    """
 
     def __init__(self, max_configured_channels: int, stream: Stream) -> None:
+        warnings.warn(
+            "The pure Python server SerialMuxProt.server.Server is deprecated and will be removed. "
+            "Use SerialMuxProt.Server instead.",
+            DeprecationWarning,
+            stacklevel=2)
+
         self.__max_configured_channels = max_configured_channels
         self.__stream = stream
         self.__rx_data = RxData()
