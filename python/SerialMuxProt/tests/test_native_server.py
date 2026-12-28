@@ -28,6 +28,7 @@
 ################################################################################
 
 import gc
+import struct
 import weakref
 
 import pytest
@@ -460,6 +461,23 @@ def test_pure_python_server_is_deprecated():
     """Creating the pure Python server warns about its deprecation."""
     with pytest.warns(DeprecationWarning, match="SerialMuxProt.Server"):
         pure_python.Server(10, Pipe())
+
+
+def test_frame_delivered_in_pieces_is_received():
+    """A frame is received, however many process() calls lie between its header and its payload."""
+    stream, peer = link()
+    server = Server(stream)
+    sync = frame(0, struct.pack("<BIB10s", 0, 0x12345678, 0, b""))
+    sync_rsp = frame(0, struct.pack("<BIB10s", 1, 0x12345678, 0, b""))
+
+    stream.rx += sync[:3]
+    for _ in range(SerialMuxProt.MAX_DATA_LEN + 10):
+        server.process(10)
+    stream.rx += sync[3:]
+    server.process(10)
+
+    assert bytes(peer.rx) == sync_rsp
+    assert stream.read_requests == [3, 16]
 
 ################################################################################
 # Main

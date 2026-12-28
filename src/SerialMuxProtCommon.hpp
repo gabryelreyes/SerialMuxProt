@@ -108,8 +108,20 @@
 /** Period of Heartbeat when Unsynced */
 #define HEATBEAT_PERIOD_UNSYNCED (1000U)
 
-/** Max number of attempts at receiving a Frame before resetting RX Buffer */
+/** Not used anymore, see SMP_RX_FRAME_TIMEOUT. Kept for compatibility. */
 #define MAX_RX_ATTEMPTS (MAX_FRAME_LEN)
+
+#ifndef SMP_RX_FRAME_TIMEOUT
+/**
+ * Time in milliseconds after which an incomplete frame is discarded.
+ * It starts with the call of process() which reads the first byte of the frame.
+ * It must be longer than the transmission of the longest frame plus the period of process().
+ */
+#define SMP_RX_FRAME_TIMEOUT (100U)
+#endif /* SMP_RX_FRAME_TIMEOUT */
+
+static_assert((0U < SMP_RX_FRAME_TIMEOUT) && (HEATBEAT_PERIOD_UNSYNCED > SMP_RX_FRAME_TIMEOUT),
+              "SMP_RX_FRAME_TIMEOUT must be above 0 and below HEATBEAT_PERIOD_UNSYNCED.");
 
 /******************************************************************************
  * Types and Classes

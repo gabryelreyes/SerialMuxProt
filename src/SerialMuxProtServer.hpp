@@ -87,7 +87,7 @@ public:
         m_stream(stream),
         m_receiveFrame(),
         m_receivedBytes(0U),
-        m_rxAttempts(0U),
+        m_rxStartTimestamp(0U),
         m_numberOfTxChannels(0U),
         m_numberOfRxChannels(0U),
         m_numberOfPendingChannels(0U),
@@ -116,7 +116,7 @@ public:
         heartbeat(currentTimestamp);
 
         /* Process RX data */
-        processRxData();
+        processRxData(currentTimestamp);
     }
 
     /**
@@ -481,109 +481,115 @@ private:
 
     /**
      * Receive and process RX Data.
+     * The available bytes of the current frame are read. A frame, which is still incomplete
+     * SMP_RX_FRAME_TIMEOUT milliseconds after its first byte was read, is discarded.
+     * @param[in] currentTimestamp Time in milliseconds.
      */
-    void processRxData()
+    void processRxData(const uint32_t currentTimestamp)
     {
-        uint8_t expectedBytes   = 0;
-        uint8_t dlc             = 0;
-        bool    expectingHeader = false;
+        uint8_t dlc = 0U;
 
-        /* Determine how many bytes to read. */
         if (HEADER_LEN > m_receivedBytes)
         {
             /* Header must be read. */
-            expectedBytes   = (HEADER_LEN - m_receivedBytes);
-            expectingHeader = true;
-        }
-        else
-        {
-            /* Header has been read. Get DLC of Rx Channel using Header. */
-            dlc = m_receiveFrame.fields.header.headerFields.m_dlc;
+            readAvailableBytes(static_cast<uint8_t>(HEADER_LEN - m_receivedBytes), currentTimestamp);
 
-            /* DLC = 0 means that the channel does not exist. A DLC above the maximum cannot be received. */
-            if ((0U != dlc) && (MAX_DATA_LEN >= dlc) && (MAX_RX_ATTEMPTS >= m_rxAttempts))
-            {
-                expectedBytes = (dlc - (m_receivedBytes - HEADER_LEN));
-                m_rxAttempts++;
-            }
-        }
-
-        /* Are we expecting to read anything? */
-        if (0U != expectedBytes)
-        {
-            /* Read the required amount of bytes, if available. */
-            if (expectedBytes <= m_stream.available())
-            {
-                m_receivedBytes += m_stream.readBytes(&m_receiveFrame.raw[m_receivedBytes], expectedBytes);
-            }
-
-            if ((HEADER_LEN == m_receivedBytes) && (true == expectingHeader))
+            if (HEADER_LEN == m_receivedBytes)
             {
                 /* Header has been read. Get DLC of Rx Channel using Header. */
                 dlc = m_receiveFrame.fields.header.headerFields.m_dlc;
 
-                /* Nothing more to read unless the header announces a valid payload. */
-                expectedBytes = 0U;
-
                 /* DLC = 0 means that the channel does not exist. A DLC above the maximum cannot be received. */
-                if ((0U != dlc) && (MAX_DATA_LEN >= dlc) && (MAX_RX_ATTEMPTS >= m_rxAttempts))
+                if ((0U == dlc) || (MAX_DATA_LEN < dlc))
                 {
-                    expectedBytes = (dlc - (m_receivedBytes - HEADER_LEN));
-                    m_rxAttempts++;
+                    /* Invalid header. Delete Frame. */
+                    dlc = 0U;
+                    clearLocalRxBuffers();
                 }
-
-                if (0U != expectedBytes)
+                else
                 {
-                    if (expectedBytes <= m_stream.available())
-                    {
-                        m_receivedBytes += m_stream.readBytes(&m_receiveFrame.raw[m_receivedBytes], expectedBytes);
-                    }
+                    readAvailableBytes(dlc, currentTimestamp);
                 }
-            }
-
-            /* Frame has been received. */
-            if ((0U != dlc) && ((HEADER_LEN + dlc) == m_receivedBytes))
-            {
-                if (true == isFrameValid(m_receiveFrame))
-                {
-                    uint8_t channelNumber     = m_receiveFrame.fields.header.headerFields.m_channel;
-                    uint8_t channelArrayIndex = (channelNumber - 1U);
-
-                    /* Differenciate between Control and Data Channels. */
-                    if (CONTROL_CHANNEL_NUMBER == channelNumber)
-                    {
-                        callbackControlChannel(m_receiveFrame.fields.payload.m_data, CONTROL_CHANNEL_PAYLOAD_LENGTH);
-                    }
-                    else if (tMaxChannels < channelNumber)
-                    {
-                        /* Channel number is out of range. Frame is ignored. */
-                        ;
-                    }
-                    else if (nullptr != m_rxCallbacks[channelArrayIndex])
-                    {
-                        /* Callback */
-                        m_rxCallbacks[channelArrayIndex](m_receiveFrame.fields.payload.m_data, dlc, m_userData);
-                    }
-                }
-
-                /* Frame received. Cleaning! */
-                clearLocalRxBuffers();
             }
         }
         else
         {
-            /* Invalid header. Delete Frame. */
+            /* Header has been read in a previous call. Its DLC is valid. */
+            dlc = m_receiveFrame.fields.header.headerFields.m_dlc;
+            readAvailableBytes(static_cast<uint8_t>(dlc - (m_receivedBytes - HEADER_LEN)), currentTimestamp);
+        }
+
+        if ((0U != dlc) && ((HEADER_LEN + dlc) == m_receivedBytes))
+        {
+            /* Frame has been received. */
+            if (true == isFrameValid(m_receiveFrame))
+            {
+                uint8_t channelNumber     = m_receiveFrame.fields.header.headerFields.m_channel;
+                uint8_t channelArrayIndex = (channelNumber - 1U);
+
+                /* Differenciate between Control and Data Channels. */
+                if (CONTROL_CHANNEL_NUMBER == channelNumber)
+                {
+                    callbackControlChannel(m_receiveFrame.fields.payload.m_data, CONTROL_CHANNEL_PAYLOAD_LENGTH);
+                }
+                else if (tMaxChannels < channelNumber)
+                {
+                    /* Channel number is out of range. Frame is ignored. */
+                    ;
+                }
+                else if (nullptr != m_rxCallbacks[channelArrayIndex])
+                {
+                    /* Callback */
+                    m_rxCallbacks[channelArrayIndex](m_receiveFrame.fields.payload.m_data, dlc, m_userData);
+                }
+            }
+
+            /* Frame received. Cleaning! */
             clearLocalRxBuffers();
+        }
+        else if ((0U < m_receivedBytes) && ((currentTimestamp - m_rxStartTimestamp) >= SMP_RX_FRAME_TIMEOUT))
+        {
+            /* Incomplete frame timed out. Delete Frame. */
+            clearLocalRxBuffers();
+        }
+        else
+        {
+            /* Nothing to do. */
+            ;
         }
     }
 
     /**
-     * Clear RX Buffer and counters.
+     * Read bytes of the current frame, as far as they are available.
+     * The timestamp of the call, which reads the first byte of a frame, is stored for the timeout.
+     * @param[in] expectedBytes Number of bytes, which the current part of the frame still needs.
+     * @param[in] currentTimestamp Time in milliseconds.
+     */
+    void readAvailableBytes(const uint8_t expectedBytes, const uint32_t currentTimestamp)
+    {
+        const int availableBytes = m_stream.available();
+
+        if ((0U < expectedBytes) && (0 < availableBytes))
+        {
+            const size_t bytesToRead =
+                (static_cast<int>(expectedBytes) < availableBytes) ? expectedBytes : static_cast<size_t>(availableBytes);
+            const size_t readBytes = m_stream.readBytes(&m_receiveFrame.raw[m_receivedBytes], bytesToRead);
+
+            if ((0U == m_receivedBytes) && (0U < readBytes))
+            {
+                m_rxStartTimestamp = currentTimestamp;
+            }
+
+            m_receivedBytes += static_cast<uint8_t>(readBytes);
+        }
+    }
+
+    /**
+     * Clear RX Buffer.
      */
     void clearLocalRxBuffers()
     {
         m_receivedBytes = 0U;
-        m_rxAttempts    = 0U;
     }
 
     /**
@@ -894,9 +900,9 @@ private:
     uint8_t m_receivedBytes;
 
     /**
-     * Number of attempts performed at receiving a Frame.
+     * Timestamp of the process call, which received the first byte of the current Frame.
      */
-    uint8_t m_rxAttempts;
+    uint32_t m_rxStartTimestamp;
 
     /**
      * Number of TX Channels configured.
