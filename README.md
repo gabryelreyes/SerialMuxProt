@@ -181,7 +181,7 @@ typedef union _Frame
 ### Data
 
 - Information is sent directly from application to the Serial Driver. No queueing or buffering.
-- The Protocol can send a maximum of 255 Bytes.
+- A Frame has a maximum of 254 Bytes: 3 Bytes of Header and up to 251 Bytes of Payload.
 
 ### Channels
 
@@ -328,6 +328,7 @@ while True:
 - Callbacks are any Python callable, including bound methods and lambdas. No user data pointer is needed.
 - Channel callbacks receive the payload as `bytes` with the length of the channel.
 - Exceptions raised by the stream or by a callback are raised by `process()`, or by `send_data()` for the frame it writes.
+- If the server is synced, `subscribe_to_channel()` writes the subscription request to the stream and raises the exception of the stream. The subscription is kept and requested again with the next sync.
 - `subscribe_to_channel()` raises `ValueError` for an invalid channel name and `RuntimeError` if all subscriptions are in use. `create_channel()` returns 0 if the channel cannot be created.
 - `SerialMuxProt.MAX_CHANNELS` and `SerialMuxProt.MAX_DATA_LEN` are the limits the module was built with.
 - `Server(max_configured_channels, stream)` is accepted for compatibility with the pure Python server, as long as the channel count does not exceed `MAX_CHANNELS`.

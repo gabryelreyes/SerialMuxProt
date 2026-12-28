@@ -472,6 +472,9 @@ namespace
         /**
          * Subscribe to a channel of the other server.
          * Subscribing again to the same channel replaces the callback.
+         * If the server is synced, the request is written to the stream by this call
+         * and an exception of the stream is rethrown here. The subscription is kept
+         * in this case and requested again with the next sync.
          *
          * @param[in] channelName Name of the channel.
          * @param[in] callback    Called with the payload as bytes.
@@ -793,7 +796,9 @@ PYBIND11_MODULE(_core, m)
              "Returns the channel number, or 0 if the channel was not created.")
         .def("subscribe_to_channel", &PyServer::subscribeToChannel, py::arg("name"), py::arg("callback"),
              "Subscribe to a channel. callback(payload: bytes) is called for each received frame.\n"
-             "Subscribing again to the same channel replaces the callback.")
+             "Subscribing again to the same channel replaces the callback.\n"
+             "If the server is synced, the request is written to the stream and exceptions raised by\n"
+             "the stream are raised here. The subscription is kept and requested again with the next sync.")
         .def("get_tx_channel_number", &PyServer::getTxChannelNumber, py::arg("channel_name"),
              "Get the number of a created channel by its name, or 0 if there is none.")
         .def("is_synced", &PyServer::isSynced, "Returns the current sync state of the server.")
