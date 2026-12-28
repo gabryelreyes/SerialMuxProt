@@ -19,7 +19,7 @@ set(CMAKE_CXX_STANDARD 14 CACHE STRING "C++ version selection")
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(Python 3.9 COMPONENTS Interpreter Development.Module REQUIRED)
+find_package(Python 3.10 COMPONENTS Interpreter Development.Module REQUIRED)
 
 # Without pip, pybind11 is located through its Python package.
 if(NOT pybind11_DIR AND NOT SKBUILD)
