@@ -169,6 +169,6 @@ void loop()
  */
 static void gOnSyncedCallback(void* userData)
 {
-    /* Print Synced message. */
-    Serial.println("Synced");
+    /* Serial belongs to the SerialMuxProt Server. Printing here would corrupt the frame stream. */
+    (void)userData;
 }
