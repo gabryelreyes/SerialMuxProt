@@ -166,7 +166,15 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         python-version: ['3.9', '3.13']
         limits: ['']
+        exclude:
+          # No build of Python 3.9 exists for Ubuntu 26.04, which ubuntu-latest resolves to.
+          - os: ubuntu-latest
+            python-version: '3.9'
         include:
+          # Ubuntu 24.04 is the newest runner image with a build of Python 3.9, the oldest supported version.
+          - os: ubuntu-24.04
+            python-version: '3.9'
+            limits: ''
           # Limits as used on a microcontroller, selected at build time.
           - os: ubuntu-latest
             python-version: '3.13'
