@@ -690,10 +690,34 @@ static void testEventCallbackRegisteredWhileSynced()
 static void testEmptyChannelName()
 {
     SerialMuxProtServer<2U> testSerialMuxProtServer(gTestStream);
+    uint8_t                 syncRsp[MAX_FRAME_LEN]         = {0x00, 0x10, 0x11, 0x01};
+    uint8_t                 scrbEmptyName[MAX_FRAME_LEN]   = {0x00, 0x10, 0x12, 0x02};
+    uint8_t                 expectedScrbRsp[MAX_FRAME_LEN] = {0x00, 0x10, 0x13, 0x03};
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
 
     TEST_ASSERT_EQUAL_UINT8(0U, testSerialMuxProtServer.getTxChannelNumber(""));
 
     TEST_ASSERT_EQUAL_UINT8(1U, testSerialMuxProtServer.createChannel("TEST", 1U));
     TEST_ASSERT_EQUAL_UINT8(0U, testSerialMuxProtServer.getTxChannelNumber(""));
     TEST_ASSERT_EQUAL_UINT8(1U, testSerialMuxProtServer.getTxChannelNumber("TEST"));
+
+    /* Sync */
+    gTestStream.pushToQueue(syncRsp, controlChannelFrameLength);
+    testSerialMuxProtServer.process(1U);
+    TEST_ASSERT_TRUE(testSerialMuxProtServer.isSynced());
+    gTestStream.flushOutputBuffer();
+
+    /* Sending on an empty channel name writes nothing. */
+    TEST_ASSERT_FALSE(testSerialMuxProtServer.sendData("", testPayload, 0U));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(emptyOutputBuffer, gTestStream.m_outputBuffer, HEADER_LEN);
+
+    /* A subscription to an empty channel name is answered with channel number 0. */
+    gTestStream.pushToQueue(scrbEmptyName, controlChannelFrameLength);
+    testSerialMuxProtServer.process(2U);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(expectedScrbRsp, gTestStream.m_outputBuffer, controlChannelFrameLength);
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
 }
