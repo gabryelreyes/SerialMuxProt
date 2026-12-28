@@ -15,6 +15,10 @@ It is originally being developed for the communication between the [RadonUlzer](
   - [SCRB_RSP](#scrb)
 - [Internal Architecture](#internal-architecture)
 - [SerialMuxChannels](#serialmuxchannels)
+- [Maximum Data Length](#maximum-data-length)
+- [Sending the Header Separately](#sending-the-header-separately)
+- [Receive Timeout](#receive-timeout)
+- [Python Server](#python-server)
 
 ---
 
@@ -23,28 +27,42 @@ It is originally being developed for the communication between the [RadonUlzer](
 - Using PlatformIO CLI:
 
 ```bash
-pio pkg install --library "gabryelreyes/SerialMuxProt@^2.0.0"
+pio pkg install --library "gabryelreyes/SerialMuxProt@^3.0.0"
 ```
 
 - Adding library to `lib_deps` manually:
 
 ```ini
 lib_deps =
-    gabryelreyes/SerialMuxProt@^2.0.0
+    gabryelreyes/SerialMuxProt@^3.0.0
 ```
 
 ### Python Installation
 
-- Navigate to the root of the Python library:
+The Python package wraps the C++ library with [pybind11](https://github.com/pybind/pybind11). Installing it compiles the native module, so CMake and a C++14 compiler are required. On Windows, MinGW-w64 is the default compiler: `gcc` and `mingw32-make` must be in the `PATH`.
 
-```bash
-cd python/SerialMuxProt
-```
-
-- Install the package using `pip`:
+- Install the package from the root of the repository using `pip`:
 
 ```bash
 pip install .
+```
+
+- Or install a release without cloning the repository:
+
+```bash
+pip install "git+https://github.com/gabryelreyes/SerialMuxProt@v3.0.0"
+```
+
+- The number of channels and the maximum data length are fixed at build time. The defaults are 255 channels and 251 bytes, the maxima of the protocol, so that the module works with every firmware configuration. Other values can be set:
+
+```bash
+pip install . -C cmake.define.SMP_MAX_CHANNELS=20 -C cmake.define.SMP_MAX_DATA_LEN=36
+```
+
+- Another CMake generator can be selected, for example on Windows without MinGW:
+
+```bash
+pip install . -C cmake.args="-GNinja"
 ```
 
 ## Network Architecture
@@ -171,7 +189,7 @@ typedef union _Frame
 ### Data
 
 - Information is sent directly from application to the Serial Driver. No queueing or buffering.
-- The Protocol can send a maximum of 255 Bytes.
+- A Frame has a maximum of 254 Bytes: 3 Bytes of Header and up to 251 Bytes of Payload.
 
 ### Channels
 
@@ -246,6 +264,8 @@ typedef void (*ChannelCallback)(const uint8_t* payload, const uint8_t payloadSiz
 
 It is possible to register `EventCallback` callbacks for the Synced and DeSynced events. These will be called once an event is triggered to notify the user.
 
+Each callback is called once per change of the state: the Synced callback when the server changes from Out-of-Sync to Synced, the DeSynced callback when it changes from Synced to Out-of-Sync. A callback registered while the server is already in that state is called with the next change.
+
 ```cpp
 /**
  * Event Notification Prototype Callback.
@@ -275,8 +295,87 @@ A sample file can be found in [here](examples/SerialMuxChannels.h).
 
 ## Maximum Data Length
 
-Per default, the `MAX_DATA_LEN` is set in `src\SerialMuxProtCommon.hpp` to a reasonable value of 32 bytes. If your application requires a larger frame size, you can redefine this variable using compiler defines.
+Per default, the `MAX_DATA_LEN` is set in `src\SerialMuxProtCommon.hpp` to a reasonable value of 32 bytes. If your application requires a larger frame size, you can redefine this variable using compiler defines. The maximum is 251 bytes.
 
 ```bash
 -DMAX_DATA_LEN=100
+```
+
+---
+
+## Sending the Header Separately
+
+Per default, a frame is copied into a buffer and written to the stream with one call of `write()`. With the following compiler define, the header and the payload are written with two calls of `write()` instead. The payload is then written directly from the buffer of the application, which saves the copy of the payload and the memory of a frame on the stack.
+
+```bash
+-DSMP_SEND_HEADER_SEPARATELY=1U
+```
+
+- Use it only if the performance is needed and the stream may split a frame, as a UART or USB CDC does.
+- Do not use it for streams which send every write as one packet or message, e.g. UDP.
+- If the stream takes the header but not the payload, the header alone is on the stream. `sendData()` returns `false` in this case. The other side discards the incomplete frame, and can lose the following frame with it.
+- The bytes on the stream are the same in both cases. Both sides can use different settings.
+
+---
+
+## Receive Timeout
+
+A frame may reach the stream in several pieces. An incomplete frame is discarded `SMP_RX_FRAME_TIMEOUT` milliseconds after the call of `process()` which read its first byte. The default in `src\SerialMuxProtCommon.hpp` is 100 ms. It can be redefined using compiler defines:
+
+```bash
+-DSMP_RX_FRAME_TIMEOUT=300
+```
+
+- The timeout must be longer than the transmission time of the longest frame plus the period of `process()`. Example: a frame of 254 bytes takes 265 ms at 9600 baud and 22 ms at 115200 baud.
+- The timeout must be below 1000 ms, the period of the heartbeat of an unsynced server.
+- The timestamp given to `process()` must advance, otherwise an incomplete frame is never discarded.
+- After a pause on the stream which is longer than the timeout plus the period of `process()`, the next byte is taken as the start of a frame.
+
+---
+
+## Python Server
+
+`SerialMuxProt.Server` is the C++ server of this library, wrapped for Python. See [Python Installation](#python-installation).
+
+```python
+import time
+from SerialMuxProt import Server
+
+
+class Robot:
+    def __init__(self, stream):
+        self.smp = Server(stream)
+        self.smp.create_channel("LED", 1)
+        self.smp.subscribe_to_channel("STATUS", self.on_status)
+        self.smp.register_on_synced_callback(self.on_synced)
+
+    def on_status(self, payload: bytes) -> None:
+        print(payload.hex())
+
+    def on_synced(self) -> None:
+        self.smp.send_data("LED", b"\x01")
+
+
+robot = Robot(stream)
+
+while True:
+    robot.smp.process(round(time.monotonic() * 1000))
+```
+
+- The stream is any object with the methods `available()`, `read_bytes(length)` and `write(payload)`, for example a class derived from `SerialMuxProt.Stream`. The server keeps a reference to it.
+- Callbacks are any Python callable, including bound methods and lambdas. No user data pointer is needed.
+- Channel callbacks receive the payload as `bytes` with the length of the channel.
+- Exceptions raised by the stream or by a callback are raised by `process()`, or by `send_data()` for the frame it writes.
+- If the server is synced, `subscribe_to_channel()` writes the subscription request to the stream and raises the exception of the stream. The subscription is kept and requested again with the next sync.
+- `subscribe_to_channel()` raises `ValueError` for an invalid channel name and `RuntimeError` if all subscriptions are in use. `create_channel()` returns 0 if the channel cannot be created.
+- `SerialMuxProt.MAX_CHANNELS` and `SerialMuxProt.MAX_DATA_LEN` are the limits the module was built with.
+- `Server(max_configured_channels, stream)` is accepted for compatibility with the pure Python server, as long as the channel count does not exceed `MAX_CHANNELS`.
+
+The pure Python server `SerialMuxProt.server.Server` is deprecated and will be removed.
+
+### Python Tests
+
+```bash
+pip install ".[test]"
+pytest
 ```

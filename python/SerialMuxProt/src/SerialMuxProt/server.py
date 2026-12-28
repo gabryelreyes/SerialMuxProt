@@ -1,8 +1,12 @@
-""" Serial Multiplexer Protocol (SerialMuxProt) for lightweight communication. """
+""" Serial Multiplexer Protocol (SerialMuxProt) for lightweight communication.
+
+Deprecated pure Python implementation of the server.
+Use SerialMuxProt.Server instead, which wraps the C++ library.
+"""
 
 # MIT License
 #
-# Copyright (c) 2023 - 2024 Gabryel Reyes <gabryelrdiaz@gmail.com>
+# Copyright (c) 2023 - 2027 Gabryel Reyes <gabryelrdiaz@gmail.com>
 #
 # Permission is hereby granted, free of charge, to any person obtaining a copy
 # of this software and associated documentation files (the "Software"), to deal
@@ -28,6 +32,7 @@
 # Imports
 ################################################################################
 
+import warnings
 from dataclasses import dataclass
 from struct import Struct
 from .stream import Stream
@@ -152,9 +157,18 @@ class RxData:
 
 
 class Server:
-    """ SerialMuxProt Server """
+    """ SerialMuxProt Server
+
+    Deprecated: use SerialMuxProt.Server, which wraps the C++ library.
+    """
 
     def __init__(self, max_configured_channels: int, stream: Stream) -> None:
+        warnings.warn(
+            "The pure Python server SerialMuxProt.server.Server is deprecated and will be removed. "
+            "Use SerialMuxProt.Server instead.",
+            DeprecationWarning,
+            stacklevel=2)
+
         self.__max_configured_channels = max_configured_channels
         self.__stream = stream
         self.__rx_data = RxData()
@@ -644,16 +658,16 @@ class Server:
         cmd_byte = payload[SerialMuxProtConstants.CONTROL_CHANNEL_COMMAND_INDEX]
         cmd_data = payload[SerialMuxProtConstants.CONTROL_CHANNEL_PAYLOAD_INDEX:]
 
-        # Switch not available until Python 3.10
         # Find command handler
-        if SerialMuxProtConstants.Commands.SYNC == cmd_byte:
-            self.__cmd_sync(cmd_data)
-        elif SerialMuxProtConstants.Commands.SYNC_RSP == cmd_byte:
-            self.__cmd_sync_rsp(cmd_data)
-        elif SerialMuxProtConstants.Commands.SCRB == cmd_byte:
-            self.__cmd_scrb(cmd_data)
-        elif SerialMuxProtConstants.Commands.SCRB_RSP == cmd_byte:
-            self.__cmd_scrb_rsp(cmd_data)
+        match cmd_byte:
+            case SerialMuxProtConstants.Commands.SYNC:
+                self.__cmd_sync(cmd_data)
+            case SerialMuxProtConstants.Commands.SYNC_RSP:
+                self.__cmd_sync_rsp(cmd_data)
+            case SerialMuxProtConstants.Commands.SCRB:
+                self.__cmd_scrb(cmd_data)
+            case SerialMuxProtConstants.Commands.SCRB_RSP:
+                self.__cmd_scrb_rsp(cmd_data)
 
 ################################################################################
 # Functions

@@ -1,6 +1,6 @@
 /* MIT License
  *
- * Copyright (c) 2023 - 2024 Gabryel Reyes <gabryelrdiaz@gmail.com>
+ * Copyright (c) 2023 - 2027 Gabryel Reyes <gabryelrdiaz@gmail.com>
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
@@ -169,6 +169,6 @@ void loop()
  */
 static void gOnSyncedCallback(void* userData)
 {
-    /* Print Synced message. */
-    Serial.println("Synced");
+    /* Serial belongs to the SerialMuxProt Server. Printing here would corrupt the frame stream. */
+    (void)userData;
 }

@@ -1,6 +1,6 @@
 /* MIT License
  *
- * Copyright (c) 2023 - 2024 Gabryel Reyes <gabryelrdiaz@gmail.com>
+ * Copyright (c) 2023 - 2027 Gabryel Reyes <gabryelrdiaz@gmail.com>
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
@@ -87,13 +87,14 @@ public:
         m_stream(stream),
         m_receiveFrame(),
         m_receivedBytes(0U),
-        m_rxAttempts(0U),
+        m_rxStartTimestamp(0U),
         m_numberOfTxChannels(0U),
         m_numberOfRxChannels(0U),
         m_numberOfPendingChannels(0U),
         m_userData(userData),
         m_onSynced(nullptr),
-        m_onDeSynced(nullptr)
+        m_onDeSynced(nullptr),
+        m_isSyncNotificationActive(false)
     {
     }
 
@@ -115,7 +116,7 @@ public:
         heartbeat(currentTimestamp);
 
         /* Process RX data */
-        processRxData();
+        processRxData(currentTimestamp);
     }
 
     /**
@@ -165,7 +166,8 @@ public:
     {
         uint8_t idx = tMaxChannels;
 
-        if (nullptr != channelName)
+        /* An empty name would match every unused channel. */
+        if ((nullptr != channelName) && ('\0' != channelName[0U]))
         {
             for (idx = 0U; idx < tMaxChannels; idx++)
             {
@@ -214,6 +216,10 @@ public:
 
     /**
      * Suscribe to a Channel to receive the incoming data.
+     * If the server is synced, the subscription request is written to the stream by this call.
+     * If writing fails, the server is no longer synced and the DeSynced callback is called from this call.
+     * Otherwise, and in case of a failure, the request is sent with the next SYNC_RSP.
+     * Call it from the same context as process().
      * @param[in] channelName Name of the Channel to suscribe to.
      * @param[in] callback Callback to return the incoming data.
      */
@@ -226,14 +232,32 @@ public:
             uint8_t nameLength = strnlen(channelName, CHANNEL_NAME_MAX_LEN);
 
             /*
-             * Number of Pending Channels corresponds to idx in Pending Channel Array
-             * as these are ordered and Channels cannot be deleted.
+             * Pending Channels are answered in any order, so the Pending Channel Array may have gaps.
+             * The first free entry is used.
              */
-            memcpy(m_pendingSuscribeChannels[m_numberOfPendingChannels].m_name, channelName, nameLength);
-            m_pendingSuscribeChannels[m_numberOfPendingChannels].m_callback = callback;
+            for (uint8_t idx = 0U; idx < tMaxChannels; idx++)
+            {
+                if (nullptr == m_pendingSuscribeChannels[idx].m_callback)
+                {
+                    /* Remove the name of a previous subscription. */
+                    memset(m_pendingSuscribeChannels[idx].m_name, 0, CHANNEL_NAME_MAX_LEN);
+                    memcpy(m_pendingSuscribeChannels[idx].m_name, channelName, nameLength);
+                    m_pendingSuscribeChannels[idx].m_callback = callback;
 
-            /* Increase Channel Counter. */
-            m_numberOfPendingChannels++;
+                    /* Increase Channel Counter. */
+                    m_numberOfPendingChannels++;
+
+                    /* If synced, the subscription is requested now instead of with the next SYNC_RSP. */
+                    if ((true == m_isSynced) && (false == m_isSyncNotificationActive) &&
+                        (false == requestSubscription(m_pendingSuscribeChannels[idx])))
+                    {
+                        /* Out-of-Sync on failed send. */
+                        setSyncedState(false);
+                    }
+
+                    break;
+                }
+            }
         }
     }
 
@@ -340,7 +364,11 @@ private:
         if (rcvTimestamp == m_lastSyncCommand)
         {
             m_lastSyncResponse = m_lastSyncCommand;
+
+            /* A subscription made in the Synced callback is requested once, with the pending subscriptions. */
+            m_isSyncNotificationActive = true;
             setSyncedState(true);
+            m_isSyncNotificationActive = false;
 
             /* Manage Pending Subscriptions. */
             managePendingSubscriptions();
@@ -453,100 +481,122 @@ private:
 
     /**
      * Receive and process RX Data.
+     * The available bytes of the current frame are read. A frame, which is still incomplete
+     * SMP_RX_FRAME_TIMEOUT milliseconds after its first byte was read, is discarded.
+     * @param[in] currentTimestamp Time in milliseconds.
      */
-    void processRxData()
+    void processRxData(const uint32_t currentTimestamp)
     {
-        uint8_t expectedBytes   = 0;
-        uint8_t dlc             = 0;
-        bool    expectingHeader = false;
+        uint8_t dlc = 0U;
 
-        /* Determine how many bytes to read. */
         if (HEADER_LEN > m_receivedBytes)
         {
             /* Header must be read. */
-            expectedBytes   = (HEADER_LEN - m_receivedBytes);
-            expectingHeader = true;
-        }
-        else
-        {
-            /* Header has been read. Get DLC of Rx Channel using Header. */
-            dlc = m_receiveFrame.fields.header.headerFields.m_dlc;
+            readAvailableBytes(static_cast<uint8_t>(HEADER_LEN - m_receivedBytes), currentTimestamp);
 
-            /* DLC = 0 means that the channel does not exist. */
-            if ((0U != dlc) && (MAX_RX_ATTEMPTS >= m_rxAttempts))
-            {
-                expectedBytes = (dlc - (m_receivedBytes - HEADER_LEN));
-                m_rxAttempts++;
-            }
-        }
-
-        /* Are we expecting to read anything? */
-        if (0U != expectedBytes)
-        {
-            /* Read the required amount of bytes, if available. */
-            if (expectedBytes <= m_stream.available())
-            {
-                m_receivedBytes += m_stream.readBytes(&m_receiveFrame.raw[m_receivedBytes], expectedBytes);
-            }
-
-            if ((HEADER_LEN == m_receivedBytes) && (true == expectingHeader))
+            if (HEADER_LEN == m_receivedBytes)
             {
                 /* Header has been read. Get DLC of Rx Channel using Header. */
                 dlc = m_receiveFrame.fields.header.headerFields.m_dlc;
 
-                /* DLC = 0 means that the channel does not exist. */
-                if ((0U != dlc) && (MAX_RX_ATTEMPTS >= m_rxAttempts))
+                /* DLC = 0 means that the channel does not exist. A DLC above the maximum cannot be received. */
+                if ((0U == dlc) || (MAX_DATA_LEN < dlc))
                 {
-                    expectedBytes = (dlc - (m_receivedBytes - HEADER_LEN));
-                    m_rxAttempts++;
+                    /* Invalid header. Delete Frame. */
+                    dlc = 0U;
+                    clearLocalRxBuffers();
                 }
-
-                if (0U != expectedBytes)
+                else
                 {
-                    if (expectedBytes <= m_stream.available())
-                    {
-                        m_receivedBytes += m_stream.readBytes(&m_receiveFrame.raw[m_receivedBytes], expectedBytes);
-                    }
+                    readAvailableBytes(dlc, currentTimestamp);
                 }
-            }
-
-            /* Frame has been received. */
-            if ((0U != dlc) && ((HEADER_LEN + dlc) == m_receivedBytes))
-            {
-                if (true == isFrameValid(m_receiveFrame))
-                {
-                    uint8_t channelArrayIndex = (m_receiveFrame.fields.header.headerFields.m_channel - 1U);
-
-                    /* Differenciate between Control and Data Channels. */
-                    if (CONTROL_CHANNEL_NUMBER == m_receiveFrame.fields.header.headerFields.m_channel)
-                    {
-                        callbackControlChannel(m_receiveFrame.fields.payload.m_data, CONTROL_CHANNEL_PAYLOAD_LENGTH);
-                    }
-                    else if (nullptr != m_rxCallbacks[channelArrayIndex])
-                    {
-                        /* Callback */
-                        m_rxCallbacks[channelArrayIndex](m_receiveFrame.fields.payload.m_data, dlc, m_userData);
-                    }
-                }
-
-                /* Frame received. Cleaning! */
-                clearLocalRxBuffers();
             }
         }
         else
         {
-            /* Invalid header. Delete Frame. */
+            /* Header has been read in a previous call. Its DLC is valid. */
+            dlc = m_receiveFrame.fields.header.headerFields.m_dlc;
+            readAvailableBytes(static_cast<uint8_t>(dlc - (m_receivedBytes - HEADER_LEN)), currentTimestamp);
+        }
+
+        if ((0U != dlc) && ((HEADER_LEN + dlc) == m_receivedBytes))
+        {
+            /* Frame has been received. */
+            if (true == isFrameValid(m_receiveFrame))
+            {
+                uint8_t channelNumber     = m_receiveFrame.fields.header.headerFields.m_channel;
+                uint8_t channelArrayIndex = (channelNumber - 1U);
+
+                /* Differenciate between Control and Data Channels. */
+                if (CONTROL_CHANNEL_NUMBER == channelNumber)
+                {
+                    callbackControlChannel(m_receiveFrame.fields.payload.m_data, CONTROL_CHANNEL_PAYLOAD_LENGTH);
+                }
+                else if (tMaxChannels < channelNumber)
+                {
+                    /* Channel number is out of range. Frame is ignored. */
+                    ;
+                }
+                else if (nullptr != m_rxCallbacks[channelArrayIndex])
+                {
+                    /* Callback */
+                    m_rxCallbacks[channelArrayIndex](m_receiveFrame.fields.payload.m_data, dlc, m_userData);
+                }
+            }
+
+            /* Frame received. Cleaning! */
             clearLocalRxBuffers();
+        }
+        else if ((0U < m_receivedBytes) && ((currentTimestamp - m_rxStartTimestamp) >= SMP_RX_FRAME_TIMEOUT))
+        {
+            /* Incomplete frame timed out. Delete Frame. */
+            clearLocalRxBuffers();
+        }
+        else
+        {
+            /* Nothing to do. */
+            ;
         }
     }
 
     /**
-     * Clear RX Buffer and counters.
+     * Read bytes of the current frame, as far as they are available.
+     * The timestamp of the call, which reads the first byte of a frame, is stored for the timeout.
+     * @param[in] expectedBytes Number of bytes, which the current part of the frame still needs.
+     * @param[in] currentTimestamp Time in milliseconds.
+     */
+    void readAvailableBytes(const uint8_t expectedBytes, const uint32_t currentTimestamp)
+    {
+        const int availableBytes = m_stream.available();
+
+        if ((0U < expectedBytes) && (0 < availableBytes))
+        {
+            size_t bytesToRead = expectedBytes;
+            size_t readBytes   = 0U;
+
+            /* The stream is never asked for more bytes than it has available. */
+            if (availableBytes < static_cast<int>(expectedBytes))
+            {
+                bytesToRead = static_cast<size_t>(availableBytes);
+            }
+
+            readBytes = m_stream.readBytes(&m_receiveFrame.raw[m_receivedBytes], bytesToRead);
+
+            if ((0U == m_receivedBytes) && (0U < readBytes))
+            {
+                m_rxStartTimestamp = currentTimestamp;
+            }
+
+            m_receivedBytes += static_cast<uint8_t>(readBytes);
+        }
+    }
+
+    /**
+     * Clear RX Buffer.
      */
     void clearLocalRxBuffers()
     {
         m_receivedBytes = 0U;
-        m_rxAttempts    = 0U;
     }
 
     /**
@@ -595,13 +645,7 @@ private:
                 if (nullptr != m_pendingSuscribeChannels[idx].m_callback)
                 {
                     /* Suscribe to channel. */
-                    /* Using strnlen in case the name is not null-terminated. */
-                    uint8_t nameLength = strnlen(m_pendingSuscribeChannels[idx].m_name, CHANNEL_NAME_MAX_LEN);
-                    ControlChannelPayload output;
-                    output.commandByte = COMMANDS::SCRB;
-                    memcpy(output.channelName, m_pendingSuscribeChannels[idx].m_name, nameLength);
-
-                    if (false == send(CONTROL_CHANNEL_NUMBER, &output, sizeof(ControlChannelPayload)))
+                    if (false == requestSubscription(m_pendingSuscribeChannels[idx]))
                     {
                         /* Out-of-Sync on failed send. */
                         setSyncedState(false);
@@ -610,6 +654,23 @@ private:
                 }
             }
         }
+    }
+
+    /**
+     * Send the SCRB command for a pending channel.
+     * @param[in] pendingChannel Pending channel to subscribe to.
+     * @returns If the command was succesfully sent, returns true. Otherwise, false.
+     */
+    bool requestSubscription(const Channel& pendingChannel) const
+    {
+        /* Using strnlen in case the name is not null-terminated. */
+        uint8_t               nameLength = strnlen(pendingChannel.m_name, CHANNEL_NAME_MAX_LEN);
+        ControlChannelPayload output;
+
+        output.commandByte = COMMANDS::SCRB;
+        memcpy(output.channelName, pendingChannel.m_name, nameLength);
+
+        return send(CONTROL_CHANNEL_NUMBER, &output, sizeof(ControlChannelPayload));
     }
 
     /**
@@ -627,24 +688,81 @@ private:
         if ((nullptr != payload) && (channelDLC == payloadSize) &&
             (true == m_isSynced || (CONTROL_CHANNEL_NUMBER == channelNumber)))
         {
-            const uint8_t frameLength  = HEADER_LEN + channelDLC;
-            uint8_t       writtenBytes = 0;
-            Frame         newFrame;
+            const uint8_t* data = static_cast<const uint8_t*>(payload);
 
-            newFrame.fields.header.headerFields.m_channel = channelNumber;
-            newFrame.fields.header.headerFields.m_dlc     = channelDLC;
-            memcpy(newFrame.fields.payload.m_data, payload, channelDLC);
-            newFrame.fields.header.headerFields.m_checksum = checksum(newFrame);
+            /* The sum fits in 16 bit: 255 (channel) + 255 (DLC) + 255 * 255 (payload) = 65535. */
+            uint16_t sum = static_cast<uint16_t>(channelNumber) + static_cast<uint16_t>(channelDLC);
 
-            writtenBytes = m_stream.write(newFrame.raw, frameLength);
+#if (0U != SMP_SEND_HEADER_SEPARATELY)
 
-            if (frameLength == writtenBytes)
+            /* Only the header. The payload is written from the buffer of the application. */
+            Frame::_Fields::_Header header;
+
+            for (uint8_t idx = 0U; idx < channelDLC; ++idx)
+            {
+                sum += data[idx];
+            }
+
+            header.headerFields.m_channel  = channelNumber;
+            header.headerFields.m_dlc      = channelDLC;
+            header.headerFields.m_checksum = reduceChecksum(sum);
+
+            /* The payload is not written, if the stream did not take the header. */
+            if (HEADER_LEN == m_stream.write(header.rawHeader, HEADER_LEN))
+            {
+                if ((0U == channelDLC) || (channelDLC == m_stream.write(data, channelDLC)))
+                {
+                    frameSent = true;
+                }
+            }
+
+#else /* (0U != SMP_SEND_HEADER_SEPARATELY) */
+
+            const uint8_t frameLength = HEADER_LEN + channelDLC;
+
+            /* Only the fields of the frame. A Frame is cleared completely by its default initializer. */
+            Frame::_Fields newFrame;
+
+            static_assert(MAX_FRAME_LEN == sizeof(newFrame), "The frame fields must be packed.");
+
+            /* Copy the payload and sum it up for the checksum in one pass. */
+            for (uint8_t idx = 0U; idx < channelDLC; ++idx)
+            {
+                newFrame.payload.m_data[idx] = data[idx];
+                sum += data[idx];
+            }
+
+            newFrame.header.headerFields.m_channel  = channelNumber;
+            newFrame.header.headerFields.m_dlc      = channelDLC;
+            newFrame.header.headerFields.m_checksum = reduceChecksum(sum);
+
+            if (frameLength == m_stream.write(reinterpret_cast<const uint8_t*>(&newFrame), frameLength))
             {
                 frameSent = true;
             }
+
+#endif /* (0U != SMP_SEND_HEADER_SEPARATELY) */
         }
 
         return frameSent;
+    }
+
+    /**
+     * Reduce the sum of the channel, the DLC and the payload bytes to the checksum of the frame.
+     * The result is equal to (sum % UINT8_MAX). It is calculated without a division,
+     * which is slow on targets without a hardware divider.
+     * @param[in] sum Sum of the bytes.
+     * @returns checksum value
+     */
+    uint8_t reduceChecksum(uint16_t sum) const
+    {
+        /* 256 is congruent to 1 modulo 255, so the high byte is added to the low byte. */
+        uint16_t reduced = static_cast<uint16_t>((sum & 0x00FFU) + (sum >> 8U));
+
+        /* The first step gives up to 510, the second one up to 255. */
+        reduced = static_cast<uint16_t>((reduced & 0x00FFU) + (reduced >> 8U));
+
+        return (UINT8_MAX == reduced) ? 0U : static_cast<uint8_t>(reduced);
     }
 
     /**
@@ -705,16 +823,24 @@ private:
 
     /**
      * Change the current sync state.
+     * The event callbacks are called if the state changes.
      *
      * @param[in] isSynced New sync state.
      */
     void setSyncedState(bool isSynced)
     {
+        const bool hasChanged = (m_isSynced != isSynced);
+
         /* Set new synced state. */
         m_isSynced = isSynced;
 
-        /* Notify the user is callback is registered. */
-        if (true == m_isSynced)
+        /* Notify the user is callback is registered. Only a change of the state is an event. */
+        if (false == hasChanged)
+        {
+            /* Nothing to notify. */
+            ;
+        }
+        else if (true == m_isSynced)
         {
             if (nullptr != m_onSynced)
             {
@@ -781,9 +907,9 @@ private:
     uint8_t m_receivedBytes;
 
     /**
-     * Number of attempts performed at receiving a Frame.
+     * Timestamp of the process call, which received the first byte of the current Frame.
      */
-    uint8_t m_rxAttempts;
+    uint32_t m_rxStartTimestamp;
 
     /**
      * Number of TX Channels configured.
@@ -814,6 +940,12 @@ private:
      * On-desynced callback.
      */
     EventCallback m_onDeSynced;
+
+    /**
+     * True while the SYNC_RSP command notifies the sync state.
+     * Subscriptions made in this time are requested with the other pending subscriptions.
+     */
+    bool m_isSyncNotificationActive;
 
 private:
     /* Not allowed. */

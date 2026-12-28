@@ -2,7 +2,7 @@
 
 # MIT License
 #
-# Copyright (c) 2023 - 2024 Gabryel Reyes <gabryelrdiaz@gmail.com>
+# Copyright (c) 2023 - 2027 Gabryel Reyes <gabryelrdiaz@gmail.com>
 #
 # Permission is hereby granted, free of charge, to any person obtaining a copy
 # of this software and associated documentation files (the "Software"), to deal
@@ -28,5 +28,7 @@
 # Imports
 ################################################################################
 
-from .server import Server
+from ._core import Server, MAX_CHANNELS, MAX_DATA_LEN, CHANNEL_NAME_MAX_LEN
 from .stream import Stream
+
+__all__ = ["Server", "Stream", "MAX_CHANNELS", "MAX_DATA_LEN", "CHANNEL_NAME_MAX_LEN"]

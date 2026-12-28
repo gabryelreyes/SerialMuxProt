@@ -1,6 +1,6 @@
 /* MIT License
  *
- * Copyright (c) 2023 - 2024 Gabryel Reyes <gabryelrdiaz@gmail.com>
+ * Copyright (c) 2023 - 2027 Gabryel Reyes <gabryelrdiaz@gmail.com>
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
@@ -44,6 +44,21 @@
  * Macros
  *****************************************************************************/
 
+/** Packing macro for GNU Compiler. */
+#ifdef __GNUC__
+#define PACK(__Declaration__) __Declaration__ __attribute__((__packed__))
+#endif
+
+/** Packing macro for MSVC Compiler. */
+#ifdef _MSC_VER
+#define PACK(__Declaration__) __pragma(pack(push, 1)) __Declaration__ __pragma(pack(pop))
+#endif
+
+/** Check for pack macro being defined. */
+#ifndef PACK
+#error "Please define the PACK macro for your compiler."
+#endif
+
 /** Channel Field Length in Bytes */
 #define CHANNEL_LEN (1U)
 
@@ -64,6 +79,20 @@
 /** Total Frame Length in Bytes */
 #define MAX_FRAME_LEN (HEADER_LEN + MAX_DATA_LEN)
 
+#ifndef SMP_SEND_HEADER_SEPARATELY
+/**
+ * Selects how a frame is written to the stream.
+ * 0: The complete frame is written with one call of write(). This is the default.
+ * 1: The header and the payload are written with separate calls of write(). The payload is written
+ *    directly from the buffer of the application, which saves a copy of the payload and the memory
+ *    of a frame on the stack.
+ *
+ * Enable it only if the stream may split a frame, as a UART or USB CDC does. Do not enable it for
+ * streams which send every write as one packet or message, or which can reject a single write.
+ */
+#define SMP_SEND_HEADER_SEPARATELY (0U)
+#endif /* SMP_SEND_HEADER_SEPARATELY */
+
 /** Max length of channel name */
 #define CHANNEL_NAME_MAX_LEN (10U)
 
@@ -79,8 +108,20 @@
 /** Period of Heartbeat when Unsynced */
 #define HEATBEAT_PERIOD_UNSYNCED (1000U)
 
-/** Max number of attempts at receiving a Frame before resetting RX Buffer */
+/** Not used anymore, see SMP_RX_FRAME_TIMEOUT. Kept for compatibility. */
 #define MAX_RX_ATTEMPTS (MAX_FRAME_LEN)
+
+#ifndef SMP_RX_FRAME_TIMEOUT
+/**
+ * Time in milliseconds after which an incomplete frame is discarded.
+ * It starts with the call of process() which reads the first byte of the frame.
+ * It must be longer than the transmission of the longest frame plus the period of process().
+ */
+#define SMP_RX_FRAME_TIMEOUT (100U)
+#endif /* SMP_RX_FRAME_TIMEOUT */
+
+static_assert((0U < SMP_RX_FRAME_TIMEOUT) && (HEATBEAT_PERIOD_UNSYNCED > SMP_RX_FRAME_TIMEOUT),
+              "SMP_RX_FRAME_TIMEOUT must be above 0 and below HEATBEAT_PERIOD_UNSYNCED.");
 
 /******************************************************************************
  * Types and Classes
@@ -122,17 +163,13 @@ struct Channel
 };
 
 /** Data container of the Frame Fields */
-typedef union _Frame
-{
+PACK(typedef union _Frame {
     /** Frame Fields */
-    struct _Fields
-    {
+    PACK(struct _Fields {
         /** Header */
-        union _Header
-        {
+        PACK(union _Header {
             /** Header Fields Struct */
-            struct _HeaderFields
-            {
+            PACK(struct _HeaderFields {
                 /** Channel ID */
                 uint8_t m_channel;
 
@@ -141,28 +178,27 @@ typedef union _Frame
 
                 /** Frame Checksum */
                 uint8_t m_checksum;
-
-            } __attribute__((packed)) headerFields; /**< Header Fields */
+            })
+            headerFields; /**< Header Fields */
 
             /** Raw Header Data*/
             uint8_t rawHeader[HEADER_LEN];
-
-        } __attribute__((packed)) header; /**< Header */
+        })
+        header; /**< Header */
 
         /** Payload */
-        struct _Payload
-        {
+        PACK(struct _Payload {
             /** Data of the Frame */
             uint8_t m_data[MAX_DATA_LEN];
-
-        } __attribute__((packed)) payload; /**< Payload */
-
-    } __attribute__((packed)) fields; /**< Frame Fields */
+        })
+        payload; /**< Payload */
+    })
+    fields; /**< Frame Fields */
 
     /** Raw Frame Data */
     uint8_t raw[MAX_FRAME_LEN] = {0U};
-
-} __attribute__((packed)) Frame; /**< Frame */
+})
+Frame; /**< Frame */
 
 /**
  * Enumeration of Commands of Control Channel.
@@ -178,16 +214,19 @@ enum COMMANDS : uint8_t
 /**
  * Control Channel Payload Structure.
  */
-typedef struct _ControlChannelPayload
-{
+PACK(typedef struct _ControlChannelPayload {
     uint8_t  commandByte                       = 0U;   /**< Command Byte */
     uint32_t timestamp                         = 0U;   /**< Timestamp */
     uint8_t  channelNumber                     = 0U;   /**< Channel Number */
     char     channelName[CHANNEL_NAME_MAX_LEN] = {0U}; /**< Channel Name */
-} __attribute__((packed)) ControlChannelPayload;       /**< ControlChannelPayload */
+})
+ControlChannelPayload; /**< ControlChannelPayload */
 
 static_assert(MAX_DATA_LEN >= sizeof(ControlChannelPayload),
               "MAX_DATA_LEN must be >= sizeof(ControlChannelPayload) to avoid buffer overflows on control channel.");
+
+static_assert(MAX_FRAME_LEN < UINT8_MAX,
+              "MAX_DATA_LEN must be <= 251, frame lengths are counted in 8 bit.");
 
 #endif /* SERIALMUXPROT_COMMON_H_ */
 /** @} */

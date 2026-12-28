@@ -2,7 +2,7 @@
 
 # MIT License
 #
-# Copyright (c) 2023 - 2024 Gabryel Reyes <gabryelrdiaz@gmail.com>
+# Copyright (c) 2023 - 2027 Gabryel Reyes <gabryelrdiaz@gmail.com>
 #
 # Permission is hereby granted, free of charge, to any person obtaining a copy
 # of this software and associated documentation files (the "Software"), to deal
@@ -61,7 +61,7 @@ def millis() -> int:
     return current_time - START_TIME
 
 
-def callback_timestamp(payload: bytearray) -> None:
+def callback_timestamp(payload: bytes) -> None:
     """ Callback of TIMESTAMP Channel """
 
     print(payload.hex())
