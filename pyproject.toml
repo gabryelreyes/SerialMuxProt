@@ -51,9 +51,3 @@ cmake.args = ["-G", "MinGW Makefiles"]
 testpaths = [
   "python/SerialMuxProt/tests"
 ]
-
-[tool.cibuildwheel]
-build = "cp*"
-skip = ["*-win32", "cp*t-*"]
-test-extras = ["test"]
-test-command = "pytest {project}/python/SerialMuxProt/tests"
