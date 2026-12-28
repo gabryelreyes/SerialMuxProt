@@ -227,14 +227,23 @@ public:
             uint8_t nameLength = strnlen(channelName, CHANNEL_NAME_MAX_LEN);
 
             /*
-             * Number of Pending Channels corresponds to idx in Pending Channel Array
-             * as these are ordered and Channels cannot be deleted.
+             * Pending Channels are answered in any order, so the Pending Channel Array may have gaps.
+             * The first free entry is used.
              */
-            memcpy(m_pendingSuscribeChannels[m_numberOfPendingChannels].m_name, channelName, nameLength);
-            m_pendingSuscribeChannels[m_numberOfPendingChannels].m_callback = callback;
+            for (uint8_t idx = 0U; idx < tMaxChannels; idx++)
+            {
+                if (nullptr == m_pendingSuscribeChannels[idx].m_callback)
+                {
+                    /* Remove the name of a previous subscription. */
+                    memset(m_pendingSuscribeChannels[idx].m_name, 0, CHANNEL_NAME_MAX_LEN);
+                    memcpy(m_pendingSuscribeChannels[idx].m_name, channelName, nameLength);
+                    m_pendingSuscribeChannels[idx].m_callback = callback;
 
-            /* Increase Channel Counter. */
-            m_numberOfPendingChannels++;
+                    /* Increase Channel Counter. */
+                    m_numberOfPendingChannels++;
+                    break;
+                }
+            }
         }
     }
 
@@ -473,8 +482,8 @@ private:
             /* Header has been read. Get DLC of Rx Channel using Header. */
             dlc = m_receiveFrame.fields.header.headerFields.m_dlc;
 
-            /* DLC = 0 means that the channel does not exist. */
-            if ((0U != dlc) && (MAX_RX_ATTEMPTS >= m_rxAttempts))
+            /* DLC = 0 means that the channel does not exist. A DLC above the maximum cannot be received. */
+            if ((0U != dlc) && (MAX_DATA_LEN >= dlc) && (MAX_RX_ATTEMPTS >= m_rxAttempts))
             {
                 expectedBytes = (dlc - (m_receivedBytes - HEADER_LEN));
                 m_rxAttempts++;
@@ -495,8 +504,11 @@ private:
                 /* Header has been read. Get DLC of Rx Channel using Header. */
                 dlc = m_receiveFrame.fields.header.headerFields.m_dlc;
 
-                /* DLC = 0 means that the channel does not exist. */
-                if ((0U != dlc) && (MAX_RX_ATTEMPTS >= m_rxAttempts))
+                /* Nothing more to read unless the header announces a valid payload. */
+                expectedBytes = 0U;
+
+                /* DLC = 0 means that the channel does not exist. A DLC above the maximum cannot be received. */
+                if ((0U != dlc) && (MAX_DATA_LEN >= dlc) && (MAX_RX_ATTEMPTS >= m_rxAttempts))
                 {
                     expectedBytes = (dlc - (m_receivedBytes - HEADER_LEN));
                     m_rxAttempts++;
@@ -516,12 +528,18 @@ private:
             {
                 if (true == isFrameValid(m_receiveFrame))
                 {
-                    uint8_t channelArrayIndex = (m_receiveFrame.fields.header.headerFields.m_channel - 1U);
+                    uint8_t channelNumber     = m_receiveFrame.fields.header.headerFields.m_channel;
+                    uint8_t channelArrayIndex = (channelNumber - 1U);
 
                     /* Differenciate between Control and Data Channels. */
-                    if (CONTROL_CHANNEL_NUMBER == m_receiveFrame.fields.header.headerFields.m_channel)
+                    if (CONTROL_CHANNEL_NUMBER == channelNumber)
                     {
                         callbackControlChannel(m_receiveFrame.fields.payload.m_data, CONTROL_CHANNEL_PAYLOAD_LENGTH);
+                    }
+                    else if (tMaxChannels < channelNumber)
+                    {
+                        /* Channel number is out of range. Frame is ignored. */
+                        ;
                     }
                     else if (nullptr != m_rxCallbacks[channelArrayIndex])
                     {

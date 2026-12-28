@@ -66,6 +66,10 @@ static void testEventCallbacks();
 static void testEventCallbacksOnStateChangeOnly();
 static void testEventCallbackRegisteredWhileSynced();
 static void testEmptyChannelName();
+static void testRxOversizedDlc();
+static void testRxChannelOutOfRange();
+static void testSubscribeWhilePending();
+static void pushControlFrame(uint8_t command, uint32_t timestamp, uint8_t channelNumber, const char* channelName);
 
 /******************************************************************************
  * Local Variables
@@ -137,6 +141,9 @@ static void loop()
     RUN_TEST(testEventCallbacksOnStateChangeOnly);
     RUN_TEST(testEventCallbackRegisteredWhileSynced);
     RUN_TEST(testEmptyChannelName);
+    RUN_TEST(testRxOversizedDlc);
+    RUN_TEST(testRxChannelOutOfRange);
+    RUN_TEST(testSubscribeWhilePending);
 
     UNITY_END();
 
@@ -717,6 +724,145 @@ static void testEmptyChannelName()
     gTestStream.pushToQueue(scrbEmptyName, controlChannelFrameLength);
     testSerialMuxProtServer.process(2U);
     TEST_ASSERT_EQUAL_UINT8_ARRAY(expectedScrbRsp, gTestStream.m_outputBuffer, controlChannelFrameLength);
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+}
+
+/**
+ * Push a Control Channel frame with valid checksum to the receive queue of the test stream.
+ * @param[in] command       Command byte.
+ * @param[in] timestamp     Timestamp field.
+ * @param[in] channelNumber Channel number field.
+ * @param[in] channelName   Channel name field. May be nullptr.
+ */
+static void pushControlFrame(uint8_t command, uint32_t timestamp, uint8_t channelNumber, const char* channelName)
+{
+    Frame                 frame;
+    ControlChannelPayload payload;
+    uint32_t              sum = 0U;
+
+    payload.commandByte   = command;
+    payload.timestamp     = timestamp;
+    payload.channelNumber = channelNumber;
+
+    if (nullptr != channelName)
+    {
+        memcpy(payload.channelName, channelName, strnlen(channelName, CHANNEL_NAME_MAX_LEN));
+    }
+
+    frame.fields.header.headerFields.m_channel = CONTROL_CHANNEL_NUMBER;
+    frame.fields.header.headerFields.m_dlc     = CONTROL_CHANNEL_PAYLOAD_LENGTH;
+    memcpy(frame.fields.payload.m_data, &payload, sizeof(payload));
+
+    sum = frame.fields.header.headerFields.m_channel + frame.fields.header.headerFields.m_dlc;
+
+    for (size_t idx = 0U; idx < sizeof(payload); idx++)
+    {
+        sum += frame.fields.payload.m_data[idx];
+    }
+
+    frame.fields.header.headerFields.m_checksum = (sum % UINT8_MAX);
+
+    gTestStream.pushToQueue(frame.raw, controlChannelFrameLength);
+}
+
+/**
+ * Test that a header announcing more payload than a frame can hold is discarded
+ * instead of being read into the receive buffer.
+ */
+static void testRxOversizedDlc()
+{
+    SerialMuxProtServer<1U> testSerialMuxProtServer(gTestStream);
+    const uint8_t           oversizedDlc                = 200U;
+    const uint8_t           header[HEADER_LEN]          = {0x05, oversizedDlc, 0x00};
+    const uint8_t           trailingBytes               = 250U;
+    uint8_t                 trailingData[trailingBytes] = {0U};
+
+    TEST_ASSERT_GREATER_THAN_UINT8(MAX_DATA_LEN, oversizedDlc);
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+
+    gTestStream.pushToQueue(header, sizeof(header));
+    gTestStream.pushToQueue(trailingData, trailingBytes);
+
+    /* Only the header may be consumed. */
+    testSerialMuxProtServer.process(1U);
+    TEST_ASSERT_EQUAL_INT(trailingBytes, gTestStream.available());
+
+    /* The invalid frame is dropped and the server keeps receiving. */
+    testSerialMuxProtServer.process(2U);
+    gTestStream.flushInputBuffer();
+    pushControlFrame(COMMANDS::SYNC_RSP, 0U, 0U, nullptr);
+    testSerialMuxProtServer.process(3U);
+    TEST_ASSERT_TRUE(testSerialMuxProtServer.isSynced());
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+}
+
+/**
+ * Test that a valid frame on a channel number above the configured maximum is ignored.
+ */
+static void testRxChannelOutOfRange()
+{
+    SerialMuxProtServer<1U> testSerialMuxProtServer(gTestStream);
+    /* Channel 2 does not exist on a server with one channel. Checksum is valid. */
+    const uint8_t frame[] = {0x02, 0x04, 0x1B, 0x12, 0x34, 0x56, 0x78};
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+
+    /* A pending subscription occupies the memory behind the RX callback array. */
+    testSerialMuxProtServer.subscribeToChannel("AAAAAAAAAA", testChannelCallback);
+
+    callbackCalled = false;
+    gTestStream.pushToQueue(frame, sizeof(frame));
+    testSerialMuxProtServer.process(1U);
+    testSerialMuxProtServer.process(2U);
+
+    TEST_ASSERT_FALSE(callbackCalled);
+    TEST_ASSERT_EQUAL_INT(0, gTestStream.available());
+    TEST_ASSERT_EQUAL_UINT8(0U, testSerialMuxProtServer.getNumberOfRxChannels());
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+}
+
+/**
+ * Test that subscribing while an earlier subscription is still pending keeps both subscriptions.
+ */
+static void testSubscribeWhilePending()
+{
+    SerialMuxProtServer<3U> testSerialMuxProtServer(gTestStream);
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+
+    testSerialMuxProtServer.subscribeToChannel("FIRST", testChannelCallback);
+    testSerialMuxProtServer.subscribeToChannel("LATECHAN", testChannelCallback);
+
+    /* Sync */
+    pushControlFrame(COMMANDS::SYNC_RSP, 0U, 0U, nullptr);
+    testSerialMuxProtServer.process(1U);
+    TEST_ASSERT_TRUE(testSerialMuxProtServer.isSynced());
+
+    /* Only the first subscription is answered. The second one stays pending. */
+    pushControlFrame(COMMANDS::SCRB_RSP, 0U, 1U, "FIRST");
+    testSerialMuxProtServer.process(2U);
+    TEST_ASSERT_EQUAL_UINT8(1U, testSerialMuxProtServer.getNumberOfRxChannels());
+
+    /* New subscription with a shorter name than the pending one. */
+    testSerialMuxProtServer.subscribeToChannel("NEW", testChannelCallback);
+
+    pushControlFrame(COMMANDS::SCRB_RSP, 0U, 2U, "NEW");
+    testSerialMuxProtServer.process(3U);
+    TEST_ASSERT_EQUAL_UINT8(2U, testSerialMuxProtServer.getNumberOfRxChannels());
+
+    pushControlFrame(COMMANDS::SCRB_RSP, 0U, 3U, "LATECHAN");
+    testSerialMuxProtServer.process(4U);
+    TEST_ASSERT_EQUAL_UINT8(3U, testSerialMuxProtServer.getNumberOfRxChannels());
 
     gTestStream.flushInputBuffer();
     gTestStream.flushOutputBuffer();
