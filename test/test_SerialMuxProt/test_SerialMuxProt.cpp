@@ -72,6 +72,14 @@ static void testSubscribeWhilePending();
 static void testSubscribeWhileSynced();
 static void testSubscribeWhileSyncedRequestsOnlyNewChannel();
 static void testSubscribeInSyncedCallbackRequestsOnce();
+static void testRxFrameSplitAfterHeader();
+static void testRxFrameSplitAtEveryPosition();
+static void testRxIncompletePayloadIsDiscardedAfterTimeout();
+static void testRxPartialHeaderIsDiscardedAfterTimeout();
+static void testRxTimeoutStartsWithFirstByte();
+static void testRxAvailableBytesAreReadBeforeTimeout();
+static void testRxTimeoutAcrossTimestampWrap();
+static void processAndExpectSyncRsp(SerialMuxProtServer<1U>& server, uint32_t timestamp, const char* message);
 static void pushControlFrame(uint8_t command, uint32_t timestamp, uint8_t channelNumber, const char* channelName);
 static void testSendChecksum();
 static void testSendWriteCalls();
@@ -88,6 +96,12 @@ static const uint8_t testPayload[4U]           = {0x12, 0x34, 0x56, 0x78};
 static bool          callbackCalled            = false;
 static uint8_t       syncedEvents              = 0U;
 static uint8_t       deSyncedEvents            = 0U;
+
+/** SYNC with the timestamp 0x12345678. */
+static const uint8_t syncFrame[controlChannelFrameLength] = {0x00, 0x10, 0x25, 0x00, 0x78, 0x56, 0x34, 0x12};
+
+/** SYNC_RSP which answers the syncFrame. */
+static const uint8_t syncRspFrame[controlChannelFrameLength] = {0x00, 0x10, 0x26, 0x01, 0x78, 0x56, 0x34, 0x12};
 
 /** Number of calls of write() for one frame. */
 #if (0U != SMP_SEND_HEADER_SEPARATELY)
@@ -160,6 +174,13 @@ static void loop()
     RUN_TEST(testSubscribeWhileSynced);
     RUN_TEST(testSubscribeWhileSyncedRequestsOnlyNewChannel);
     RUN_TEST(testSubscribeInSyncedCallbackRequestsOnce);
+    RUN_TEST(testRxFrameSplitAfterHeader);
+    RUN_TEST(testRxFrameSplitAtEveryPosition);
+    RUN_TEST(testRxIncompletePayloadIsDiscardedAfterTimeout);
+    RUN_TEST(testRxPartialHeaderIsDiscardedAfterTimeout);
+    RUN_TEST(testRxTimeoutStartsWithFirstByte);
+    RUN_TEST(testRxAvailableBytesAreReadBeforeTimeout);
+    RUN_TEST(testRxTimeoutAcrossTimestampWrap);
     RUN_TEST(testSendChecksum);
     RUN_TEST(testSendWriteCalls);
     RUN_TEST(testSendFailedWrite);
@@ -810,7 +831,7 @@ static void testRxOversizedDlc()
     testSerialMuxProtServer.process(1U);
     TEST_ASSERT_EQUAL_INT(trailingBytes, gTestStream.available());
 
-    /* The invalid frame is dropped and the server keeps receiving. */
+    /* The invalid header was dropped by the call which read it. The server keeps receiving. */
     testSerialMuxProtServer.process(2U);
     gTestStream.flushInputBuffer();
     pushControlFrame(COMMANDS::SYNC_RSP, 0U, 0U, nullptr);
@@ -1125,4 +1146,228 @@ static void testSendFailedWrite()
     gTestStream.flushInputBuffer();
     gTestStream.flushOutputBuffer();
     gTestStream.resetWriteLog();
+}
+
+/**
+ * Process the server once and expect it to answer the syncFrame with the syncRspFrame.
+ *
+ * @param[in] server    Server under test.
+ * @param[in] timestamp Timestamp of the process call.
+ * @param[in] message   Message of a failed expectation.
+ */
+static void processAndExpectSyncRsp(SerialMuxProtServer<1U>& server, uint32_t timestamp, const char* message)
+{
+    gTestStream.flushOutputBuffer();
+    server.process(timestamp);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY_MESSAGE(syncRspFrame, gTestStream.m_outputBuffer, controlChannelFrameLength, message);
+}
+
+/**
+ * Test that a frame is received, however many process calls lie between its header and its payload.
+ * All calls use the same timestamp.
+ */
+static void testRxFrameSplitAfterHeader()
+{
+    SerialMuxProtServer<1U> testSerialMuxProtServer(gTestStream);
+
+    gTestStream.flushInputBuffer();
+
+    gTestStream.pushToQueue(syncFrame, HEADER_LEN);
+
+    for (uint8_t call = 0U; call < 100U; call++)
+    {
+        testSerialMuxProtServer.process(10U);
+    }
+
+    gTestStream.pushToQueue(&syncFrame[HEADER_LEN], controlChannelFrameLength - HEADER_LEN);
+    processAndExpectSyncRsp(testSerialMuxProtServer, 10U, "payload after 100 calls");
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+}
+
+/**
+ * Test that a frame is received if it reaches the stream in two pieces, split at any position.
+ */
+static void testRxFrameSplitAtEveryPosition()
+{
+    for (uint8_t split = 1U; split < controlChannelFrameLength; split++)
+    {
+        SerialMuxProtServer<1U> testSerialMuxProtServer(gTestStream);
+        char                    message[32U];
+
+        snprintf(message, sizeof(message), "split after %u bytes", static_cast<unsigned int>(split));
+
+        gTestStream.flushInputBuffer();
+
+        gTestStream.pushToQueue(syncFrame, split);
+
+        for (uint8_t call = 0U; call < 100U; call++)
+        {
+            testSerialMuxProtServer.process(10U);
+        }
+
+        gTestStream.pushToQueue(&syncFrame[split], controlChannelFrameLength - split);
+        processAndExpectSyncRsp(testSerialMuxProtServer, 11U, message);
+    }
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+}
+
+/**
+ * Test that an incomplete payload is kept below the timeout and discarded at the timeout.
+ */
+static void testRxIncompletePayloadIsDiscardedAfterTimeout()
+{
+    const uint8_t firstBytes = 10U;
+
+    /*
+     * Case: The rest of the frame arrives 1 ms before the timeout.
+     */
+    {
+        SerialMuxProtServer<1U> testSerialMuxProtServer(gTestStream);
+
+        gTestStream.flushInputBuffer();
+
+        gTestStream.pushToQueue(syncFrame, firstBytes);
+        testSerialMuxProtServer.process(10U);
+        testSerialMuxProtServer.process(10U + SMP_RX_FRAME_TIMEOUT - 1U);
+
+        gTestStream.pushToQueue(&syncFrame[firstBytes], controlChannelFrameLength - firstBytes);
+        processAndExpectSyncRsp(testSerialMuxProtServer, 10U + SMP_RX_FRAME_TIMEOUT - 1U, "kept below the timeout");
+    }
+
+    /*
+     * Case: The frame is still incomplete at the timeout. The next frame is received.
+     */
+    {
+        SerialMuxProtServer<1U> testSerialMuxProtServer(gTestStream);
+
+        gTestStream.flushInputBuffer();
+
+        gTestStream.pushToQueue(syncFrame, firstBytes);
+        testSerialMuxProtServer.process(10U);
+        testSerialMuxProtServer.process(10U + SMP_RX_FRAME_TIMEOUT);
+
+        gTestStream.pushToQueue(syncFrame, controlChannelFrameLength);
+        processAndExpectSyncRsp(testSerialMuxProtServer, 11U + SMP_RX_FRAME_TIMEOUT, "discarded at the timeout");
+    }
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+}
+
+/**
+ * Test that stale bytes, which are less than a header, are discarded at the timeout.
+ */
+static void testRxPartialHeaderIsDiscardedAfterTimeout()
+{
+    SerialMuxProtServer<1U> testSerialMuxProtServer(gTestStream);
+    const uint8_t           staleBytes[2U] = {0x00, 0x10};
+
+    gTestStream.flushInputBuffer();
+
+    gTestStream.pushToQueue(staleBytes, sizeof(staleBytes));
+    testSerialMuxProtServer.process(10U);
+    testSerialMuxProtServer.process(10U + SMP_RX_FRAME_TIMEOUT);
+
+    gTestStream.pushToQueue(syncFrame, controlChannelFrameLength);
+    processAndExpectSyncRsp(testSerialMuxProtServer, 11U + SMP_RX_FRAME_TIMEOUT, "frame after stale bytes");
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+}
+
+/**
+ * Test that the timeout starts with the first byte of a frame and is not restarted by its following bytes.
+ */
+static void testRxTimeoutStartsWithFirstByte()
+{
+    SerialMuxProtServer<1U> testSerialMuxProtServer(gTestStream);
+    const uint8_t           laterBytes = 5U;
+
+    gTestStream.flushInputBuffer();
+
+    /* First bytes at 10 ms. */
+    gTestStream.pushToQueue(syncFrame, HEADER_LEN);
+    testSerialMuxProtServer.process(10U);
+
+    /* More bytes at 60 ms. The frame is still incomplete. */
+    gTestStream.pushToQueue(&syncFrame[HEADER_LEN], laterBytes);
+    testSerialMuxProtServer.process(60U);
+
+    /* The timeout counts from 10 ms. */
+    testSerialMuxProtServer.process(10U + SMP_RX_FRAME_TIMEOUT);
+
+    gTestStream.pushToQueue(syncFrame, controlChannelFrameLength);
+    processAndExpectSyncRsp(testSerialMuxProtServer, 11U + SMP_RX_FRAME_TIMEOUT, "discarded by the first byte");
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+}
+
+/**
+ * Test that a frame, whose bytes have arrived, is received even if process is called less often than the timeout.
+ */
+static void testRxAvailableBytesAreReadBeforeTimeout()
+{
+    SerialMuxProtServer<1U> testSerialMuxProtServer(gTestStream);
+
+    gTestStream.flushInputBuffer();
+
+    gTestStream.pushToQueue(syncFrame, HEADER_LEN);
+    testSerialMuxProtServer.process(10U);
+
+    gTestStream.pushToQueue(&syncFrame[HEADER_LEN], controlChannelFrameLength - HEADER_LEN);
+    processAndExpectSyncRsp(testSerialMuxProtServer, 10U + (5U * SMP_RX_FRAME_TIMEOUT), "call after the timeout");
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+}
+
+/**
+ * Test that the timeout is not affected by the wrap of the timestamp.
+ */
+static void testRxTimeoutAcrossTimestampWrap()
+{
+    const uint32_t start      = UINT32_MAX - 5U;
+    const uint8_t  firstBytes = 10U;
+
+    /*
+     * Case: The frame is completed after the wrap, within the timeout.
+     */
+    {
+        SerialMuxProtServer<1U> testSerialMuxProtServer(gTestStream);
+
+        gTestStream.flushInputBuffer();
+
+        gTestStream.pushToQueue(syncFrame, HEADER_LEN);
+        testSerialMuxProtServer.process(start);
+
+        /* A call after the wrap, without new bytes, keeps the frame. */
+        testSerialMuxProtServer.process(start + 10U);
+
+        gTestStream.pushToQueue(&syncFrame[HEADER_LEN], controlChannelFrameLength - HEADER_LEN);
+        processAndExpectSyncRsp(testSerialMuxProtServer, start + 11U, "received across the wrap");
+    }
+
+    /*
+     * Case: The frame is still incomplete at the timeout, which lies after the wrap.
+     */
+    {
+        SerialMuxProtServer<1U> testSerialMuxProtServer(gTestStream);
+
+        gTestStream.flushInputBuffer();
+
+        gTestStream.pushToQueue(syncFrame, firstBytes);
+        testSerialMuxProtServer.process(start);
+        testSerialMuxProtServer.process(start + SMP_RX_FRAME_TIMEOUT);
+
+        gTestStream.pushToQueue(syncFrame, controlChannelFrameLength);
+        processAndExpectSyncRsp(testSerialMuxProtServer, start + SMP_RX_FRAME_TIMEOUT + 1U, "discarded after the wrap");
+    }
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
 }

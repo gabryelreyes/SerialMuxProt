@@ -17,6 +17,7 @@ It is originally being developed for the communication between the [RadonUlzer](
 - [SerialMuxChannels](#serialmuxchannels)
 - [Maximum Data Length](#maximum-data-length)
 - [Sending the Header Separately](#sending-the-header-separately)
+- [Receive Timeout](#receive-timeout)
 - [Python Server](#python-server)
 
 ---
@@ -308,6 +309,21 @@ Per default, a frame is copied into a buffer and written to the stream with one 
 - Do not use it for streams which send every write as one packet or message, e.g. UDP.
 - If the stream takes the header but not the payload, the header alone is on the stream. `sendData()` returns `false` in this case. The other side discards the incomplete frame, and can lose the following frame with it.
 - The bytes on the stream are the same in both cases. Both sides can use different settings.
+
+---
+
+## Receive Timeout
+
+A frame may reach the stream in several pieces. An incomplete frame is discarded `SMP_RX_FRAME_TIMEOUT` milliseconds after the call of `process()` which read its first byte. The default in `src\SerialMuxProtCommon.hpp` is 100 ms. It can be redefined using compiler defines:
+
+```bash
+-DSMP_RX_FRAME_TIMEOUT=300
+```
+
+- The timeout must be longer than the transmission time of the longest frame plus the period of `process()`. Example: a frame of 254 bytes takes 265 ms at 9600 baud and 22 ms at 115200 baud.
+- The timeout must be below 1000 ms, the period of the heartbeat of an unsynced server.
+- The timestamp given to `process()` must advance, otherwise an incomplete frame is never discarded.
+- After a pause on the stream which is longer than the timeout plus the period of `process()`, the next byte is taken as the start of a frame.
 
 ---
 
