@@ -53,6 +53,12 @@ LED_SEND_PERIOD = 1000
 HEADER_LEN = 3
 """ Length of the frame header in bytes. """
 
+QUIET_TIME = 200
+""" Time in milliseconds without a frame sent, after which the board has answered the last one. """
+
+CLOCK_OFFSET_0XFF = 0xFF000000
+""" Offset of the timestamp, which puts the byte 0xFF into every heartbeat. """
+
 START_TIME = time.monotonic()
 """ Start of the program. """
 
@@ -77,6 +83,7 @@ class SerialStream(Stream):
 
         self.rx_count = 0
         self.tx_count = 0
+        self.last_tx = 0
         self.traffic = []
         self.__port = port
 
@@ -98,7 +105,8 @@ class SerialStream(Stream):
         """ Write the payload to the stream. """
 
         self.tx_count += len(payload)
-        self.traffic.append((millis(), "tx", bytes(payload)))
+        self.last_tx = millis()
+        self.traffic.append((self.last_tx, "tx", bytes(payload)))
 
         return self.__port.write(payload)
 
@@ -182,6 +190,42 @@ def run(server: Server, duration: int, until=None, clock=millis) -> bool:
         time.sleep(0.005)
 
     return until is None
+
+
+def run_until_quiet(server: Server, stream: SerialStream, led: list, clock=millis) -> bool:
+    """ Process the server until the clock given to the server can be changed.
+
+    A change of the clock looks like a long pause to the server. It makes the next heartbeat due and
+    discards a frame which is received partly. So the clock is changed only if the last heartbeat is
+    answered and a frame of the board was just received completely.
+
+    Parameters
+    ----------
+    server : Server
+        SerialMuxProt server to process.
+    stream : SerialStream
+        Stream of the server.
+    led : list
+        Received LED frames.
+    clock : callable
+        Returns the timestamp in milliseconds, which is given to the server.
+
+    Returns
+    ----------
+    True if the line got quiet.
+    """
+
+    led_count = len(led)
+
+    def is_quiet() -> bool:
+        nonlocal led_count
+
+        frame_received = len(led) > led_count
+        led_count = len(led)
+
+        return frame_received and ((millis() - stream.last_tx) >= QUIET_TIME)
+
+    return run(server, 3 * LED_SEND_PERIOD, until=is_quiet, clock=clock)
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -290,20 +334,24 @@ def test_channels(report: Report, server: Server, stream: SerialStream) -> None:
                  f"rx={server.get_number_rx_channels()}")
 
 
-def test_heartbeat_with_0xff(report: Report, server: Server, events: list) -> None:
+def test_heartbeat_with_0xff(report: Report, server: Server, stream: SerialStream, events: list,
+                             led: list) -> None:
     """ A heartbeat with the byte 0xFF in its timestamp is answered by the board. """
 
     event_count = len(events)
 
+    def clock() -> int:
+        return CLOCK_OFFSET_0XFF + millis()
+
     # The ESP32 delivers a frame with the byte 0xFF in two pieces to the firmware.
-    # Every timestamp ends with 0xFF here, so every heartbeat of the server is such a frame.
-    run(server, 12000, clock=lambda: millis() | 0xFF)
+    # Every timestamp starts with 0xFF here, so every heartbeat of the server is such a frame.
+    # The clock advances like the plain one, so that no received frame is discarded by a step of it.
+    quiet = run_until_quiet(server, stream, led)
+    run(server, 12000, clock=clock)
+    quiet = run_until_quiet(server, stream, led, clock=clock) and quiet
 
-    # The plain clock must be past the last timestamp, before it is used again.
-    time.sleep(0.3)
-
-    report.check("C4 heartbeat with 0xFF is answered", server.is_synced() and (len(events) == event_count),
-                 str(events))
+    report.check("C4 heartbeat with 0xFF is answered",
+                 quiet and server.is_synced() and (len(events) == event_count), f"quiet={quiet} {events}")
 
 
 def test_desync(report: Report, server: Server, port: serial.Serial, events: list, led: list) -> None:
@@ -359,7 +407,7 @@ def main() -> int:
     if test_sync(report, server, stream, events):
         test_led_data(report, server, events, led)
         test_channels(report, server, stream)
-        test_heartbeat_with_0xff(report, server, events)
+        test_heartbeat_with_0xff(report, server, stream, events, led)
 
         if not arguments.no_reset:
             test_desync(report, server, port, events, led)
