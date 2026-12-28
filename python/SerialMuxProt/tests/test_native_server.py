@@ -479,6 +479,21 @@ def test_frame_delivered_in_pieces_is_received():
     assert bytes(peer.rx) == sync_rsp
     assert stream.read_requests == [3, 16]
 
+
+def test_stream_is_never_asked_for_more_than_available():
+    """A frame arriving in pieces is read piece by piece, never beyond the available bytes."""
+    stream, peer = link()
+    server = Server(stream)
+    sync = frame(0, struct.pack("<BIB10s", 0, 0x12345678, 0, b""))
+    sync_rsp = frame(0, struct.pack("<BIB10s", 1, 0x12345678, 0, b""))
+
+    for piece in (sync[:2], sync[2:8], sync[8:]):
+        stream.rx += piece
+        server.process(10)
+
+    assert stream.read_requests == [2, 1, 5, 11]
+    assert bytes(peer.rx) == sync_rsp
+
 ################################################################################
 # Main
 ################################################################################
