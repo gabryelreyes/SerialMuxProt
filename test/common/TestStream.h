@@ -58,7 +58,7 @@ public:
     /**
      * Stream Constructor.
      */
-    TestStream() : Stream(), m_outputBuffer{0xA5}, m_rcvQueue()
+    TestStream() : Stream(), m_outputBuffer{0xA5}, m_rcvQueue(), m_writeCount(0U)
     {
     }
 
@@ -162,6 +162,8 @@ public:
     {
         size_t idx = 0;
 
+        m_writeCount++;
+
         for (idx = 0; idx < length; idx++)
         {
             m_outputBuffer[idx] = buffer[idx];
@@ -239,6 +241,11 @@ public:
      * Byte Queue working as an RX Buffer.
      */
     std::queue<uint8_t> m_rcvQueue;
+
+    /**
+     * Number of calls of write().
+     */
+    uint32_t m_writeCount;
 };
 
 #endif /* TEST_STREAM_H_ */

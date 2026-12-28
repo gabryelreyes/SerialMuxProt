@@ -241,12 +241,17 @@ public:
 
                     /* Increase Channel Counter. */
                     m_numberOfPendingChannels++;
+
+                    /* If synced, the subscription is requested now instead of with the next SYNC_RSP. */
+                    if ((true == m_isSynced) && (false == requestSubscription(m_pendingSuscribeChannels[idx])))
+                    {
+                        /* Out-of-Sync on failed send. */
+                        setSyncedState(false);
+                    }
+
                     break;
                 }
             }
-
-            /* If synced, the subscription is requested now instead of with the next SYNC_RSP. */
-            managePendingSubscriptions();
         }
     }
 
@@ -617,13 +622,7 @@ private:
                 if (nullptr != m_pendingSuscribeChannels[idx].m_callback)
                 {
                     /* Suscribe to channel. */
-                    /* Using strnlen in case the name is not null-terminated. */
-                    uint8_t nameLength = strnlen(m_pendingSuscribeChannels[idx].m_name, CHANNEL_NAME_MAX_LEN);
-                    ControlChannelPayload output;
-                    output.commandByte = COMMANDS::SCRB;
-                    memcpy(output.channelName, m_pendingSuscribeChannels[idx].m_name, nameLength);
-
-                    if (false == send(CONTROL_CHANNEL_NUMBER, &output, sizeof(ControlChannelPayload)))
+                    if (false == requestSubscription(m_pendingSuscribeChannels[idx]))
                     {
                         /* Out-of-Sync on failed send. */
                         setSyncedState(false);
@@ -632,6 +631,23 @@ private:
                 }
             }
         }
+    }
+
+    /**
+     * Send the SCRB command for a pending channel.
+     * @param[in] pendingChannel Pending channel to subscribe to.
+     * @returns If the command was succesfully sent, returns true. Otherwise, false.
+     */
+    bool requestSubscription(const Channel& pendingChannel) const
+    {
+        /* Using strnlen in case the name is not null-terminated. */
+        uint8_t               nameLength = strnlen(pendingChannel.m_name, CHANNEL_NAME_MAX_LEN);
+        ControlChannelPayload output;
+
+        output.commandByte = COMMANDS::SCRB;
+        memcpy(output.channelName, pendingChannel.m_name, nameLength);
+
+        return send(CONTROL_CHANNEL_NUMBER, &output, sizeof(ControlChannelPayload));
     }
 
     /**

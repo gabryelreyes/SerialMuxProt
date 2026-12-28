@@ -70,6 +70,7 @@ static void testRxOversizedDlc();
 static void testRxChannelOutOfRange();
 static void testSubscribeWhilePending();
 static void testSubscribeWhileSynced();
+static void testSubscribeWhileSyncedRequestsOnlyNewChannel();
 static void pushControlFrame(uint8_t command, uint32_t timestamp, uint8_t channelNumber, const char* channelName);
 
 /******************************************************************************
@@ -146,6 +147,7 @@ static void loop()
     RUN_TEST(testRxChannelOutOfRange);
     RUN_TEST(testSubscribeWhilePending);
     RUN_TEST(testSubscribeWhileSynced);
+    RUN_TEST(testSubscribeWhileSyncedRequestsOnlyNewChannel);
 
     UNITY_END();
 
@@ -896,6 +898,36 @@ static void testSubscribeWhileSynced()
 
     /* Synced: the request is sent by the call. */
     testSerialMuxProtServer.subscribeToChannel("TEST", testChannelCallback);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(expectedScrb, gTestStream.m_outputBuffer, controlChannelFrameLength);
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+}
+
+/**
+ * Test that a subscription made while synced requests only its own channel
+ * and does not repeat the requests of the other pending subscriptions.
+ */
+static void testSubscribeWhileSyncedRequestsOnlyNewChannel()
+{
+    SerialMuxProtServer<2U> testSerialMuxProtServer(gTestStream);
+    uint8_t expectedScrb[MAX_FRAME_LEN] = {0x00, 0x10, 0x0D, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 'T', 'W', 'O'};
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+
+    /* Sync */
+    pushControlFrame(COMMANDS::SYNC_RSP, 0U, 0U, nullptr);
+    testSerialMuxProtServer.process(1U);
+    TEST_ASSERT_TRUE(testSerialMuxProtServer.isSynced());
+
+    /* First subscription stays pending, as it is not answered. */
+    testSerialMuxProtServer.subscribeToChannel("ONE", testChannelCallback);
+
+    gTestStream.m_writeCount = 0U;
+    testSerialMuxProtServer.subscribeToChannel("TWO", testChannelCallback);
+
+    TEST_ASSERT_EQUAL_UINT32(1U, gTestStream.m_writeCount);
     TEST_ASSERT_EQUAL_UINT8_ARRAY(expectedScrb, gTestStream.m_outputBuffer, controlChannelFrameLength);
 
     gTestStream.flushInputBuffer();
