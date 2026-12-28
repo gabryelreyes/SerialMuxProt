@@ -246,6 +246,8 @@ typedef void (*ChannelCallback)(const uint8_t* payload, const uint8_t payloadSiz
 
 It is possible to register `EventCallback` callbacks for the Synced and DeSynced events. These will be called once an event is triggered to notify the user.
 
+Each callback is called once per change of the state: the Synced callback when the server changes from Out-of-Sync to Synced, the DeSynced callback when it changes from Synced to Out-of-Sync. A callback registered while the server is already in that state is called with the next change.
+
 ```cpp
 /**
  * Event Notification Prototype Callback.

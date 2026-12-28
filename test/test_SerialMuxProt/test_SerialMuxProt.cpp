@@ -63,6 +63,9 @@ static void testCmdScrbRsp();
 static void testChannelCreation();
 static void testDataSend();
 static void testEventCallbacks();
+static void testEventCallbacksOnStateChangeOnly();
+static void testEventCallbackRegisteredWhileSynced();
+static void testEmptyChannelName();
 
 /******************************************************************************
  * Local Variables
@@ -73,6 +76,8 @@ static TestStream    gTestStream;
 static const uint8_t controlChannelFrameLength = (HEADER_LEN + CONTROL_CHANNEL_PAYLOAD_LENGTH);
 static const uint8_t testPayload[4U]           = {0x12, 0x34, 0x56, 0x78};
 static bool          callbackCalled            = false;
+static uint8_t       syncedEvents              = 0U;
+static uint8_t       deSyncedEvents            = 0U;
 
 /******************************************************************************
  * Public Methods
@@ -129,6 +134,9 @@ static void loop()
     RUN_TEST(testChannelCreation);
     RUN_TEST(testDataSend);
     RUN_TEST(testEventCallbacks);
+    RUN_TEST(testEventCallbacksOnStateChangeOnly);
+    RUN_TEST(testEventCallbackRegisteredWhileSynced);
+    RUN_TEST(testEmptyChannelName);
 
     UNITY_END();
 
@@ -588,4 +596,128 @@ static void testEventCallbacks()
     testSerialMuxProtServer.process(12000U);
     TEST_ASSERT_FALSE(testSerialMuxProtServer.isSynced());
     TEST_ASSERT_TRUE(callbackCalled);
+}
+
+/**
+ * Test that event callbacks are called once per change of the sync state.
+ */
+static void testEventCallbacksOnStateChangeOnly()
+{
+    SerialMuxProtServer<1U> testSerialMuxProtServer(gTestStream);
+    /* SYNC_RSP frames for the SYNC commands sent at 3000 ms, 8000 ms and 19000 ms. */
+    uint8_t syncRsp[3U][MAX_FRAME_LEN] = {{0x00, 0x10, 0xD4, 0x01, 0xB8, 0x0B, 0x00, 0x00},
+                                          {0x00, 0x10, 0x70, 0x01, 0x40, 0x1F, 0x00, 0x00},
+                                          {0x00, 0x10, 0x93, 0x01, 0x38, 0x4A, 0x00, 0x00}};
+
+    syncedEvents   = 0U;
+    deSyncedEvents = 0U;
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+
+    TEST_ASSERT_TRUE(testSerialMuxProtServer.registerOnSyncedCallback([](void* userData) { syncedEvents++; }));
+    TEST_ASSERT_TRUE(testSerialMuxProtServer.registerOnDeSyncedCallback([](void* userData) { deSyncedEvents++; }));
+
+    /* Never synced: unanswered heartbeats are no state change. */
+    testSerialMuxProtServer.process(1000U);
+    testSerialMuxProtServer.process(2000U);
+    testSerialMuxProtServer.process(3000U);
+    TEST_ASSERT_EQUAL_UINT8(0U, deSyncedEvents);
+
+    /* First sync. */
+    gTestStream.pushToQueue(syncRsp[0U], controlChannelFrameLength);
+    testSerialMuxProtServer.process(3100U);
+    TEST_ASSERT_TRUE(testSerialMuxProtServer.isSynced());
+    TEST_ASSERT_EQUAL_UINT8(1U, syncedEvents);
+    TEST_ASSERT_EQUAL_UINT8(0U, deSyncedEvents);
+
+    /* Answered heartbeat while synced is no state change. */
+    testSerialMuxProtServer.process(8000U);
+    gTestStream.pushToQueue(syncRsp[1U], controlChannelFrameLength);
+    testSerialMuxProtServer.process(8100U);
+    TEST_ASSERT_EQUAL_UINT8(1U, syncedEvents);
+
+    /* Sync is lost once. Further unanswered heartbeats are no state change. */
+    testSerialMuxProtServer.process(13000U);
+    testSerialMuxProtServer.process(18000U);
+    TEST_ASSERT_FALSE(testSerialMuxProtServer.isSynced());
+    TEST_ASSERT_EQUAL_UINT8(1U, deSyncedEvents);
+    testSerialMuxProtServer.process(19000U);
+    TEST_ASSERT_EQUAL_UINT8(1U, deSyncedEvents);
+
+    /* Second sync is a state change again. */
+    gTestStream.pushToQueue(syncRsp[2U], controlChannelFrameLength);
+    testSerialMuxProtServer.process(19100U);
+    TEST_ASSERT_TRUE(testSerialMuxProtServer.isSynced());
+    TEST_ASSERT_EQUAL_UINT8(2U, syncedEvents);
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+}
+
+/**
+ * Test that a callback registered while synced is not called before the next state change.
+ */
+static void testEventCallbackRegisteredWhileSynced()
+{
+    SerialMuxProtServer<1U> testSerialMuxProtServer(gTestStream);
+    /* SYNC_RSP frames for timestamp 0 ms and for the SYNC command sent at 5000 ms. */
+    uint8_t syncRsp[2U][MAX_FRAME_LEN] = {{0x00, 0x10, 0x11, 0x01, 0x00, 0x00, 0x00, 0x00},
+                                          {0x00, 0x10, 0xAC, 0x01, 0x88, 0x13, 0x00, 0x00}};
+
+    syncedEvents = 0U;
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+
+    gTestStream.pushToQueue(syncRsp[0U], controlChannelFrameLength);
+    testSerialMuxProtServer.process(1U);
+    TEST_ASSERT_TRUE(testSerialMuxProtServer.isSynced());
+
+    TEST_ASSERT_TRUE(testSerialMuxProtServer.registerOnSyncedCallback([](void* userData) { syncedEvents++; }));
+
+    testSerialMuxProtServer.process(5000U);
+    gTestStream.pushToQueue(syncRsp[1U], controlChannelFrameLength);
+    testSerialMuxProtServer.process(5100U);
+    TEST_ASSERT_TRUE(testSerialMuxProtServer.isSynced());
+    TEST_ASSERT_EQUAL_UINT8(0U, syncedEvents);
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+}
+
+/**
+ * Test that an empty channel name does not resolve to an unused channel.
+ */
+static void testEmptyChannelName()
+{
+    SerialMuxProtServer<2U> testSerialMuxProtServer(gTestStream);
+    uint8_t                 syncRsp[MAX_FRAME_LEN]         = {0x00, 0x10, 0x11, 0x01};
+    uint8_t                 scrbEmptyName[MAX_FRAME_LEN]   = {0x00, 0x10, 0x12, 0x02};
+    uint8_t                 expectedScrbRsp[MAX_FRAME_LEN] = {0x00, 0x10, 0x13, 0x03};
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+
+    TEST_ASSERT_EQUAL_UINT8(0U, testSerialMuxProtServer.getTxChannelNumber(""));
+
+    TEST_ASSERT_EQUAL_UINT8(1U, testSerialMuxProtServer.createChannel("TEST", 1U));
+    TEST_ASSERT_EQUAL_UINT8(0U, testSerialMuxProtServer.getTxChannelNumber(""));
+    TEST_ASSERT_EQUAL_UINT8(1U, testSerialMuxProtServer.getTxChannelNumber("TEST"));
+
+    /* Sync */
+    gTestStream.pushToQueue(syncRsp, controlChannelFrameLength);
+    testSerialMuxProtServer.process(1U);
+    TEST_ASSERT_TRUE(testSerialMuxProtServer.isSynced());
+    gTestStream.flushOutputBuffer();
+
+    /* Sending on an empty channel name writes nothing. */
+    TEST_ASSERT_FALSE(testSerialMuxProtServer.sendData("", testPayload, 0U));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(emptyOutputBuffer, gTestStream.m_outputBuffer, HEADER_LEN);
+
+    /* A subscription to an empty channel name is answered with channel number 0. */
+    gTestStream.pushToQueue(scrbEmptyName, controlChannelFrameLength);
+    testSerialMuxProtServer.process(2U);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(expectedScrbRsp, gTestStream.m_outputBuffer, controlChannelFrameLength);
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
 }
