@@ -658,16 +658,16 @@ class Server:
         cmd_byte = payload[SerialMuxProtConstants.CONTROL_CHANNEL_COMMAND_INDEX]
         cmd_data = payload[SerialMuxProtConstants.CONTROL_CHANNEL_PAYLOAD_INDEX:]
 
-        # Switch not available until Python 3.10
         # Find command handler
-        if SerialMuxProtConstants.Commands.SYNC == cmd_byte:
-            self.__cmd_sync(cmd_data)
-        elif SerialMuxProtConstants.Commands.SYNC_RSP == cmd_byte:
-            self.__cmd_sync_rsp(cmd_data)
-        elif SerialMuxProtConstants.Commands.SCRB == cmd_byte:
-            self.__cmd_scrb(cmd_data)
-        elif SerialMuxProtConstants.Commands.SCRB_RSP == cmd_byte:
-            self.__cmd_scrb_rsp(cmd_data)
+        match cmd_byte:
+            case SerialMuxProtConstants.Commands.SYNC:
+                self.__cmd_sync(cmd_data)
+            case SerialMuxProtConstants.Commands.SYNC_RSP:
+                self.__cmd_sync_rsp(cmd_data)
+            case SerialMuxProtConstants.Commands.SCRB:
+                self.__cmd_scrb(cmd_data)
+            case SerialMuxProtConstants.Commands.SCRB_RSP:
+                self.__cmd_scrb_rsp(cmd_data)
 
 ################################################################################
 # Functions
