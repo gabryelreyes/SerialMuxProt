@@ -571,9 +571,16 @@ private:
 
         if ((0U < expectedBytes) && (0 < availableBytes))
         {
-            const size_t bytesToRead =
-                (static_cast<int>(expectedBytes) < availableBytes) ? expectedBytes : static_cast<size_t>(availableBytes);
-            const size_t readBytes = m_stream.readBytes(&m_receiveFrame.raw[m_receivedBytes], bytesToRead);
+            size_t bytesToRead = expectedBytes;
+            size_t readBytes   = 0U;
+
+            /* The stream is never asked for more bytes than it has available. */
+            if (availableBytes < static_cast<int>(expectedBytes))
+            {
+                bytesToRead = static_cast<size_t>(availableBytes);
+            }
+
+            readBytes = m_stream.readBytes(&m_receiveFrame.raw[m_receivedBytes], bytesToRead);
 
             if ((0U == m_receivedBytes) && (0U < readBytes))
             {
