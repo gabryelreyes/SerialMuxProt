@@ -152,7 +152,7 @@ def millis() -> int:
     return int((time.monotonic() - START_TIME) * 1000)
 
 
-def run(server: Server, duration: int, until=None) -> bool:
+def run(server: Server, duration: int, until=None, clock=millis) -> bool:
     """ Process the server for a duration, or until a condition holds.
 
     Parameters
@@ -163,6 +163,8 @@ def run(server: Server, duration: int, until=None) -> bool:
         Maximum duration in milliseconds.
     until : callable
         Optional condition, which ends the processing.
+    clock : callable
+        Returns the timestamp in milliseconds, which is given to the server.
 
     Returns
     ----------
@@ -172,7 +174,7 @@ def run(server: Server, duration: int, until=None) -> bool:
     end = millis() + duration
 
     while millis() < end:
-        server.process(millis())
+        server.process(clock())
 
         if (until is not None) and until():
             return True
@@ -288,6 +290,22 @@ def test_channels(report: Report, server: Server, stream: SerialStream) -> None:
                  f"rx={server.get_number_rx_channels()}")
 
 
+def test_heartbeat_with_0xff(report: Report, server: Server, events: list) -> None:
+    """ A heartbeat with the byte 0xFF in its timestamp is answered by the board. """
+
+    event_count = len(events)
+
+    # The ESP32 delivers a frame with the byte 0xFF in two pieces to the firmware.
+    # Every timestamp ends with 0xFF here, so every heartbeat of the server is such a frame.
+    run(server, 12000, clock=lambda: millis() | 0xFF)
+
+    # The plain clock must be past the last timestamp, before it is used again.
+    time.sleep(0.3)
+
+    report.check("C4 heartbeat with 0xFF is answered", server.is_synced() and (len(events) == event_count),
+                 str(events))
+
+
 def test_desync(report: Report, server: Server, port: serial.Serial, events: list, led: list) -> None:
     """ The server desyncs while the board is held in reset and syncs again afterwards. """
 
@@ -341,6 +359,7 @@ def main() -> int:
     if test_sync(report, server, stream, events):
         test_led_data(report, server, events, led)
         test_channels(report, server, stream)
+        test_heartbeat_with_0xff(report, server, events)
 
         if not arguments.no_reset:
             test_desync(report, server, port, events, led)

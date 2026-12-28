@@ -39,7 +39,7 @@ The exit code is the number of failed checks.
 | - | - |
 | A | The server syncs with the running board. |
 | B | The `LED` data is received as `bytes` with the DLC and the period of the firmware. The server stays synced over two heartbeats. |
-| C | A tx channel is created and data is sent. A channel unknown to the board is not subscribed. |
+| C | A tx channel is created and data is sent. A channel unknown to the board is not subscribed. A heartbeat with the byte `0xFF` in its timestamp is answered. The ESP32 delivers such a frame in two pieces to the firmware. |
 | D | The server desyncs while the board is held in reset. |
 | E | The server syncs again after the reset is released and the `LED` data resumes. |
 
