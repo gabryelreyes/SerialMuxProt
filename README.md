@@ -15,6 +15,8 @@ It is originally being developed for the communication between the [RadonUlzer](
   - [SCRB_RSP](#scrb)
 - [Internal Architecture](#internal-architecture)
 - [SerialMuxChannels](#serialmuxchannels)
+- [Maximum Data Length](#maximum-data-length)
+- [Python Server](#python-server)
 
 ---
 
@@ -35,16 +37,24 @@ lib_deps =
 
 ### Python Installation
 
-- Navigate to the root of the Python library:
+The Python package wraps the C++ library with [pybind11](https://github.com/pybind/pybind11). Installing it compiles the native module, so CMake and a C++14 compiler are required. On Windows, MinGW-w64 is the default compiler: `gcc` and `mingw32-make` must be in the `PATH`.
 
-```bash
-cd python/SerialMuxProt
-```
-
-- Install the package using `pip`:
+- Install the package from the root of the repository using `pip`:
 
 ```bash
 pip install .
+```
+
+- The number of channels and the maximum data length are fixed at build time. The defaults are 10 channels and 32 bytes:
+
+```bash
+pip install . -C cmake.define.SMP_MAX_CHANNELS=20 -C cmake.define.SMP_MAX_DATA_LEN=36
+```
+
+- Another CMake generator can be selected, for example on Windows without MinGW:
+
+```bash
+pip install . -C cmake.args="-GNinja"
 ```
 
 ## Network Architecture
@@ -281,4 +291,52 @@ Per default, the `MAX_DATA_LEN` is set in `src\SerialMuxProtCommon.hpp` to a rea
 
 ```bash
 -DMAX_DATA_LEN=100
+```
+
+---
+
+## Python Server
+
+`SerialMuxProt.Server` is the C++ server of this library, wrapped for Python. See [Python Installation](#python-installation).
+
+```python
+import time
+from SerialMuxProt import Server
+
+
+class Robot:
+    def __init__(self, stream):
+        self.smp = Server(stream)
+        self.smp.create_channel("LED", 1)
+        self.smp.subscribe_to_channel("STATUS", self.on_status)
+        self.smp.register_on_synced_callback(self.on_synced)
+
+    def on_status(self, payload: bytes) -> None:
+        print(payload.hex())
+
+    def on_synced(self) -> None:
+        self.smp.send_data("LED", b"\x01")
+
+
+robot = Robot(stream)
+
+while True:
+    robot.smp.process(round(time.monotonic() * 1000))
+```
+
+- The stream is any object with the methods `available()`, `read_bytes(length)` and `write(payload)`, for example a class derived from `SerialMuxProt.Stream`. The server keeps a reference to it.
+- Callbacks are any Python callable, including bound methods and lambdas. No user data pointer is needed.
+- Channel callbacks receive the payload as `bytes` with the length of the channel.
+- Exceptions raised by the stream or by a callback are raised by `process()`, or by `send_data()` for the frame it writes.
+- `subscribe_to_channel()` raises `ValueError` for an invalid channel name and `RuntimeError` if all subscriptions are in use. `create_channel()` returns 0 if the channel cannot be created.
+- `SerialMuxProt.MAX_CHANNELS` and `SerialMuxProt.MAX_DATA_LEN` are the limits the module was built with.
+- `Server(max_configured_channels, stream)` is accepted for compatibility with the pure Python server, as long as the channel count does not exceed `MAX_CHANNELS`.
+
+The pure Python server `SerialMuxProt.server.Server` is deprecated and will be removed.
+
+### Python Tests
+
+```bash
+pip install ".[test]"
+pytest
 ```
