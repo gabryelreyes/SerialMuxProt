@@ -90,7 +90,7 @@
  * Enable it only if the stream may split a frame, as a UART or USB CDC does. Do not enable it for
  * streams which send every write as one packet or message, or which can reject a single write.
  */
-#define SMP_SEND_HEADER_SEPARATELY (0)
+#define SMP_SEND_HEADER_SEPARATELY (0U)
 #endif /* SMP_SEND_HEADER_SEPARATELY */
 
 /** Max length of channel name */

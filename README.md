@@ -301,7 +301,7 @@ Per default, the `MAX_DATA_LEN` is set in `src\SerialMuxProtCommon.hpp` to a rea
 Per default, a frame is copied into a buffer and written to the stream with one call of `write()`. With the following compiler define, the header and the payload are written with two calls of `write()` instead. The payload is then written directly from the buffer of the application, which saves the copy of the payload and the memory of a frame on the stack.
 
 ```bash
--DSMP_SEND_HEADER_SEPARATELY=1
+-DSMP_SEND_HEADER_SEPARATELY=1U
 ```
 
 - Use it only if the performance is needed and the stream may split a frame, as a UART or USB CDC does.

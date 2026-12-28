@@ -680,7 +680,7 @@ private:
             /* The sum fits in 16 bit: 255 (channel) + 255 (DLC) + 255 * 255 (payload) = 65535. */
             uint16_t sum = static_cast<uint16_t>(channelNumber) + static_cast<uint16_t>(channelDLC);
 
-#if (0 != SMP_SEND_HEADER_SEPARATELY)
+#if (0U != SMP_SEND_HEADER_SEPARATELY)
 
             /* Only the header. The payload is written from the buffer of the application. */
             Frame::_Fields::_Header header;
@@ -703,7 +703,7 @@ private:
                 }
             }
 
-#else /* (0 != SMP_SEND_HEADER_SEPARATELY) */
+#else /* (0U != SMP_SEND_HEADER_SEPARATELY) */
 
             const uint8_t frameLength = HEADER_LEN + channelDLC;
 
@@ -728,7 +728,7 @@ private:
                 frameSent = true;
             }
 
-#endif /* (0 != SMP_SEND_HEADER_SEPARATELY) */
+#endif /* (0U != SMP_SEND_HEADER_SEPARATELY) */
         }
 
         return frameSent;

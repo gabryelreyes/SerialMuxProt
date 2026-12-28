@@ -90,11 +90,11 @@ static uint8_t       syncedEvents              = 0U;
 static uint8_t       deSyncedEvents            = 0U;
 
 /** Number of calls of write() for one frame. */
-#if (0 != SMP_SEND_HEADER_SEPARATELY)
+#if (0U != SMP_SEND_HEADER_SEPARATELY)
 static const uint32_t writesPerFrame = 2U;
 #else
 static const uint32_t writesPerFrame = 1U;
-#endif
+#endif /* (0U != SMP_SEND_HEADER_SEPARATELY) */
 
 /******************************************************************************
  * Public Methods
@@ -893,8 +893,7 @@ static void testSubscribeWhilePending()
 static void testSubscribeWhileSynced()
 {
     SerialMuxProtServer<2U> testSerialMuxProtServer(gTestStream);
-    uint8_t                 expectedScrb[MAX_FRAME_LEN] = {0x00, 0x10, 0x53, 0x02, 0x00, 0x00, 0x00,
-                                                           0x00, 0x00, 'T',  'E',  'S',  'T'};
+    uint8_t expectedScrb[MAX_FRAME_LEN] = {0x00, 0x10, 0x53, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 'T', 'E', 'S', 'T'};
 
     gTestStream.flushInputBuffer();
     gTestStream.flushOutputBuffer();
@@ -962,12 +961,14 @@ static void testSubscribeInSyncedCallbackRequestsOnce()
     gTestStream.flushOutputBuffer();
 
     testSerialMuxProtServer.setUserData(&testSerialMuxProtServer);
-    TEST_ASSERT_TRUE(testSerialMuxProtServer.registerOnSyncedCallback([](void* userData) {
-        SerialMuxProtServer<2U>* server = static_cast<SerialMuxProtServer<2U>*>(userData);
+    TEST_ASSERT_TRUE(testSerialMuxProtServer.registerOnSyncedCallback(
+        [](void* userData)
+        {
+            SerialMuxProtServer<2U>* server = static_cast<SerialMuxProtServer<2U>*>(userData);
 
-        gTestStream.m_writeCount = 0U;
-        server->subscribeToChannel("ONE", testChannelCallback);
-    }));
+            gTestStream.m_writeCount = 0U;
+            server->subscribeToChannel("ONE", testChannelCallback);
+        }));
 
     /* Sync */
     pushControlFrame(COMMANDS::SYNC_RSP, 0U, 0U, nullptr);
@@ -1064,14 +1065,14 @@ static void testSendWriteCalls()
     gTestStream.resetWriteLog();
     TEST_ASSERT_TRUE(testSerialMuxProtServer.sendData("TEST", testPayload, sizeof(testPayload)));
 
-#if (0 != SMP_SEND_HEADER_SEPARATELY)
+#if (0U != SMP_SEND_HEADER_SEPARATELY)
     TEST_ASSERT_EQUAL_UINT32(2U, gTestStream.m_writeCount);
     TEST_ASSERT_EQUAL_UINT32(HEADER_LEN, gTestStream.m_writeLengths[0U]);
     TEST_ASSERT_EQUAL_UINT32(sizeof(testPayload), gTestStream.m_writeLengths[1U]);
 #else
     TEST_ASSERT_EQUAL_UINT32(1U, gTestStream.m_writeCount);
     TEST_ASSERT_EQUAL_UINT32(HEADER_LEN + sizeof(testPayload), gTestStream.m_writeLengths[0U]);
-#endif
+#endif /* (0U != SMP_SEND_HEADER_SEPARATELY) */
 
     /* The bytes on the stream are the same in both cases. */
     TEST_ASSERT_EQUAL_UINT8_ARRAY(expectedFrame, gTestStream.m_outputBuffer, HEADER_LEN + sizeof(testPayload));
@@ -1107,14 +1108,14 @@ static void testSendFailedWrite()
     TEST_ASSERT_EQUAL_UINT32(1U, gTestStream.m_writeCount);
     TEST_ASSERT_EQUAL_UINT8_ARRAY(emptyOutputBuffer, gTestStream.m_outputBuffer, MAX_FRAME_LEN);
 
-#if (0 != SMP_SEND_HEADER_SEPARATELY)
+#if (0U != SMP_SEND_HEADER_SEPARATELY)
     /* The header is written, the write of the payload fails. */
     gTestStream.flushOutputBuffer();
     gTestStream.resetWriteLog();
     gTestStream.m_failingWrite = 2U;
     TEST_ASSERT_FALSE(testSerialMuxProtServer.sendData("TEST", testPayload, sizeof(testPayload)));
     TEST_ASSERT_EQUAL_UINT32(2U, gTestStream.m_writeCount);
-#endif
+#endif /* (0U != SMP_SEND_HEADER_SEPARATELY) */
 
     /* The following frame is sent. */
     gTestStream.flushOutputBuffer();
