@@ -69,6 +69,7 @@ static void testEmptyChannelName();
 static void testRxOversizedDlc();
 static void testRxChannelOutOfRange();
 static void testSubscribeWhilePending();
+static void testSubscribeWhileSynced();
 static void pushControlFrame(uint8_t command, uint32_t timestamp, uint8_t channelNumber, const char* channelName);
 
 /******************************************************************************
@@ -144,6 +145,7 @@ static void loop()
     RUN_TEST(testRxOversizedDlc);
     RUN_TEST(testRxChannelOutOfRange);
     RUN_TEST(testSubscribeWhilePending);
+    RUN_TEST(testSubscribeWhileSynced);
 
     UNITY_END();
 
@@ -863,6 +865,38 @@ static void testSubscribeWhilePending()
     pushControlFrame(COMMANDS::SCRB_RSP, 0U, 3U, "LATECHAN");
     testSerialMuxProtServer.process(4U);
     TEST_ASSERT_EQUAL_UINT8(3U, testSerialMuxProtServer.getNumberOfRxChannels());
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+}
+
+/**
+ * Test that a subscription made while synced is requested without waiting for the next heartbeat.
+ */
+static void testSubscribeWhileSynced()
+{
+    SerialMuxProtServer<2U> testSerialMuxProtServer(gTestStream);
+    uint8_t                 expectedScrb[MAX_FRAME_LEN] = {0x00, 0x10, 0x53, 0x02, 0x00, 0x00, 0x00,
+                                                           0x00, 0x00, 'T',  'E',  'S',  'T'};
+
+    gTestStream.flushInputBuffer();
+    gTestStream.flushOutputBuffer();
+
+    /* Not synced: the request waits for the sync. */
+    testSerialMuxProtServer.subscribeToChannel("EARLY", testChannelCallback);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(emptyOutputBuffer, gTestStream.m_outputBuffer, controlChannelFrameLength);
+
+    /* Sync and answer the first subscription. */
+    pushControlFrame(COMMANDS::SYNC_RSP, 0U, 0U, nullptr);
+    testSerialMuxProtServer.process(1U);
+    TEST_ASSERT_TRUE(testSerialMuxProtServer.isSynced());
+    pushControlFrame(COMMANDS::SCRB_RSP, 0U, 1U, "EARLY");
+    testSerialMuxProtServer.process(2U);
+    gTestStream.flushOutputBuffer();
+
+    /* Synced: the request is sent by the call. */
+    testSerialMuxProtServer.subscribeToChannel("TEST", testChannelCallback);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(expectedScrb, gTestStream.m_outputBuffer, controlChannelFrameLength);
 
     gTestStream.flushInputBuffer();
     gTestStream.flushOutputBuffer();

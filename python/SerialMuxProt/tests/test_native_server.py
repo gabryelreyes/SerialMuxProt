@@ -343,6 +343,47 @@ def test_all_channels_can_be_created():
     assert server.create_channel("ONE_MORE", 1) == 0
 
 
+def test_subscription_while_synced_is_requested_immediately():
+    """A subscription made while synced does not wait for the next heartbeat."""
+    stream_a, stream_b = link()
+    publisher, subscriber = Server(stream_a), Server(stream_b)
+    bus = Bus(publisher, subscriber)
+
+    publisher.create_channel("LED", 1)
+    bus.run()
+    assert subscriber.is_synced() is True
+
+    subscriber.subscribe_to_channel("LED", print)
+    bus.run(5)  # 50 ms. The next heartbeat is 5 s away.
+
+    assert subscriber.get_number_rx_channels() == 1
+
+
+def test_subscribe_while_synced_raises_stream_error():
+    """A stream error while the subscription request is written is raised by the call."""
+
+    class FailingPipe(Pipe):
+        """Stream whose write() can be made to fail."""
+
+        fail = False
+
+        def write(self, payload) -> int:
+            if self.fail:
+                raise OSError("port closed")
+            return super().write(payload)
+
+    stream_a, stream_b = Pipe(), FailingPipe()
+    stream_a.peer, stream_b.peer = stream_b, stream_a
+    publisher, subscriber = Server(stream_a), Server(stream_b)
+    Bus(publisher, subscriber).run()
+    assert subscriber.is_synced() is True
+
+    stream_b.fail = True
+
+    with pytest.raises(OSError, match="port closed"):
+        subscriber.subscribe_to_channel("LED", print)
+
+
 def test_subscription_name_is_validated():
     """An empty or too long channel name cannot be subscribed to."""
     server = Server(Pipe())

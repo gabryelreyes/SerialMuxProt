@@ -244,6 +244,9 @@ public:
                     break;
                 }
             }
+
+            /* If synced, the subscription is requested now instead of with the next SYNC_RSP. */
+            managePendingSubscriptions();
         }
     }
 

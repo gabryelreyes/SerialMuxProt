@@ -507,6 +507,9 @@ namespace
                 ++m_usedSlots;
 
                 m_server.subscribeToChannel(channelName.c_str(), thunks()[slot]);
+
+                /* If synced, the library has written the subscription request to the stream. */
+                m_errors.rethrow();
             }
         }
 
