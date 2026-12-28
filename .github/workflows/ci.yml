@@ -165,6 +165,12 @@ jobs:
         # MinGW-w64 is part of the Windows runner image and is the default compiler of the package on Windows.
         os: [ubuntu-latest, windows-latest]
         python-version: ['3.9', '3.13']
+        limits: ['']
+        include:
+          # Limits as used on a microcontroller, selected at build time.
+          - os: ubuntu-latest
+            python-version: '3.13'
+            limits: '-C cmake.define.SMP_MAX_CHANNELS=10 -C cmake.define.SMP_MAX_DATA_LEN=32'
 
     # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
@@ -177,7 +183,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Build and install the package
-        run: python -m pip install ".[test]"
+        run: python -m pip install ".[test]" ${{ matrix.limits }}
 
       - name: Run tests
         run: python -m pytest
