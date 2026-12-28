@@ -675,11 +675,37 @@ private:
         if ((nullptr != payload) && (channelDLC == payloadSize) &&
             (true == m_isSynced || (CONTROL_CHANNEL_NUMBER == channelNumber)))
         {
-            const uint8_t  frameLength = HEADER_LEN + channelDLC;
-            const uint8_t* data        = static_cast<const uint8_t*>(payload);
+            const uint8_t* data = static_cast<const uint8_t*>(payload);
 
             /* The sum fits in 16 bit: 255 (channel) + 255 (DLC) + 255 * 255 (payload) = 65535. */
             uint16_t sum = static_cast<uint16_t>(channelNumber) + static_cast<uint16_t>(channelDLC);
+
+#if (0 != SMP_SEND_HEADER_SEPARATELY)
+
+            /* Only the header. The payload is written from the buffer of the application. */
+            Frame::_Fields::_Header header;
+
+            for (uint8_t idx = 0U; idx < channelDLC; ++idx)
+            {
+                sum += data[idx];
+            }
+
+            header.headerFields.m_channel  = channelNumber;
+            header.headerFields.m_dlc      = channelDLC;
+            header.headerFields.m_checksum = reduceChecksum(sum);
+
+            /* The payload is not written, if the stream did not take the header. */
+            if (HEADER_LEN == m_stream.write(header.rawHeader, HEADER_LEN))
+            {
+                if ((0U == channelDLC) || (channelDLC == m_stream.write(data, channelDLC)))
+                {
+                    frameSent = true;
+                }
+            }
+
+#else /* (0 != SMP_SEND_HEADER_SEPARATELY) */
+
+            const uint8_t frameLength = HEADER_LEN + channelDLC;
 
             /* Only the fields of the frame. A Frame is cleared completely by its default initializer. */
             Frame::_Fields newFrame;
@@ -701,6 +727,8 @@ private:
             {
                 frameSent = true;
             }
+
+#endif /* (0 != SMP_SEND_HEADER_SEPARATELY) */
         }
 
         return frameSent;

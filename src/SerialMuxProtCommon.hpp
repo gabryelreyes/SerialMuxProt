@@ -79,6 +79,20 @@
 /** Total Frame Length in Bytes */
 #define MAX_FRAME_LEN (HEADER_LEN + MAX_DATA_LEN)
 
+#ifndef SMP_SEND_HEADER_SEPARATELY
+/**
+ * Selects how a frame is written to the stream.
+ * 0: The complete frame is written with one call of write(). This is the default.
+ * 1: The header and the payload are written with separate calls of write(). The payload is written
+ *    directly from the buffer of the application, which saves a copy of the payload and the memory
+ *    of a frame on the stack.
+ *
+ * Enable it only if the stream may split a frame, as a UART or USB CDC does. Do not enable it for
+ * streams which send every write as one packet or message, or which can reject a single write.
+ */
+#define SMP_SEND_HEADER_SEPARATELY (0)
+#endif /* SMP_SEND_HEADER_SEPARATELY */
+
 /** Max length of channel name */
 #define CHANNEL_NAME_MAX_LEN (10U)
 

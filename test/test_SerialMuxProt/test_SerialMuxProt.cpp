@@ -89,6 +89,13 @@ static bool          callbackCalled            = false;
 static uint8_t       syncedEvents              = 0U;
 static uint8_t       deSyncedEvents            = 0U;
 
+/** Number of calls of write() for one frame. */
+#if (0 != SMP_SEND_HEADER_SEPARATELY)
+static const uint32_t writesPerFrame = 2U;
+#else
+static const uint32_t writesPerFrame = 1U;
+#endif
+
 /******************************************************************************
  * Public Methods
  *****************************************************************************/
@@ -935,7 +942,7 @@ static void testSubscribeWhileSyncedRequestsOnlyNewChannel()
     gTestStream.m_writeCount = 0U;
     testSerialMuxProtServer.subscribeToChannel("TWO", testChannelCallback);
 
-    TEST_ASSERT_EQUAL_UINT32(1U, gTestStream.m_writeCount);
+    TEST_ASSERT_EQUAL_UINT32(writesPerFrame, gTestStream.m_writeCount);
     TEST_ASSERT_EQUAL_UINT8_ARRAY(expectedScrb, gTestStream.m_outputBuffer, controlChannelFrameLength);
 
     gTestStream.flushInputBuffer();
@@ -967,7 +974,7 @@ static void testSubscribeInSyncedCallbackRequestsOnce()
     testSerialMuxProtServer.process(1U);
     TEST_ASSERT_TRUE(testSerialMuxProtServer.isSynced());
 
-    TEST_ASSERT_EQUAL_UINT32(1U, gTestStream.m_writeCount);
+    TEST_ASSERT_EQUAL_UINT32(writesPerFrame, gTestStream.m_writeCount);
     TEST_ASSERT_EQUAL_UINT8_ARRAY(expectedScrb, gTestStream.m_outputBuffer, controlChannelFrameLength);
 
     gTestStream.flushInputBuffer();

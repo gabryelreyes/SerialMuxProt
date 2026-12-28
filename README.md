@@ -16,6 +16,7 @@ It is originally being developed for the communication between the [RadonUlzer](
 - [Internal Architecture](#internal-architecture)
 - [SerialMuxChannels](#serialmuxchannels)
 - [Maximum Data Length](#maximum-data-length)
+- [Sending the Header Separately](#sending-the-header-separately)
 - [Python Server](#python-server)
 
 ---
@@ -292,6 +293,21 @@ Per default, the `MAX_DATA_LEN` is set in `src\SerialMuxProtCommon.hpp` to a rea
 ```bash
 -DMAX_DATA_LEN=100
 ```
+
+---
+
+## Sending the Header Separately
+
+Per default, a frame is copied into a buffer and written to the stream with one call of `write()`. With the following compiler define, the header and the payload are written with two calls of `write()` instead. The payload is then written directly from the buffer of the application, which saves the copy of the payload and the memory of a frame on the stack.
+
+```bash
+-DSMP_SEND_HEADER_SEPARATELY=1
+```
+
+- Use it only if the performance is needed and the stream may split a frame, as a UART or USB CDC does.
+- Do not use it for streams which send every write as one packet or message, e.g. UDP.
+- If the stream takes the header but not the payload, the header alone is on the stream. `sendData()` returns `false` in this case. The other side discards the incomplete frame, and can lose the following frame with it.
+- The bytes on the stream are the same in both cases. Both sides can use different settings.
 
 ---
 
