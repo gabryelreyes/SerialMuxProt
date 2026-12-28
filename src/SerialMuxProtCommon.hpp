@@ -226,7 +226,7 @@ static_assert(MAX_DATA_LEN >= sizeof(ControlChannelPayload),
               "MAX_DATA_LEN must be >= sizeof(ControlChannelPayload) to avoid buffer overflows on control channel.");
 
 static_assert(MAX_FRAME_LEN < UINT8_MAX,
-              "MAX_DATA_LEN must be <= 251, frame lengths and receive attempts are counted in 8 bit.");
+              "MAX_DATA_LEN must be <= 251, frame lengths are counted in 8 bit.");
 
 #endif /* SERIALMUXPROT_COMMON_H_ */
 /** @} */

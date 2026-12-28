@@ -323,7 +323,7 @@ A frame may reach the stream in several pieces. An incomplete frame is discarded
 - The timeout must be longer than the transmission time of the longest frame plus the period of `process()`. Example: a frame of 254 bytes takes 265 ms at 9600 baud and 22 ms at 115200 baud.
 - The timeout must be below 1000 ms, the period of the heartbeat of an unsynced server.
 - The timestamp given to `process()` must advance, otherwise an incomplete frame is never discarded.
-- After a pause of this length on the stream, the next byte is taken as the start of a frame.
+- After a pause on the stream which is longer than the timeout plus the period of `process()`, the next byte is taken as the start of a frame.
 
 ---
 
