@@ -90,6 +90,9 @@ jobs:
       - name: Run tests on native environment
         run: platformio test --environment native -vvv
 
+      - name: Run tests with the header sent separately
+        run: platformio test --environment native_separate_header -vvv
+
   # Build documentation
   doc:
     # The type of runner that the job will run on.
