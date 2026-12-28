@@ -360,7 +360,10 @@ def test_subscription_while_synced_is_requested_immediately():
 
 
 def test_subscribe_while_synced_raises_stream_error():
-    """A stream error while the subscription request is written is raised by the call."""
+    """A stream error while the subscription request is written is raised by the call.
+
+    The subscription is kept and requested again with the next sync.
+    """
 
     class FailingPipe(Pipe):
         """Stream whose write() can be made to fail."""
@@ -375,13 +378,27 @@ def test_subscribe_while_synced_raises_stream_error():
     stream_a, stream_b = Pipe(), FailingPipe()
     stream_a.peer, stream_b.peer = stream_b, stream_a
     publisher, subscriber = Server(stream_a), Server(stream_b)
-    Bus(publisher, subscriber).run()
+    bus = Bus(publisher, subscriber)
+
+    publisher.create_channel("LED", 1)
+    bus.run()
     assert subscriber.is_synced() is True
 
     stream_b.fail = True
 
     with pytest.raises(OSError, match="port closed"):
         subscriber.subscribe_to_channel("LED", print)
+
+    assert subscriber.is_synced() is False
+    assert subscriber.get_number_rx_channels() == 0
+
+    # The error is not raised a second time, and the next sync repeats the request.
+    stream_b.fail = False
+    bus.advance(5000)
+    bus.run()
+
+    assert subscriber.is_synced() is True
+    assert subscriber.get_number_rx_channels() == 1
 
 
 def test_subscription_name_is_validated():
