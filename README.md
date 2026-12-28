@@ -39,7 +39,15 @@ lib_deps =
 
 ### Python Installation
 
-The Python package wraps the C++ library with [pybind11](https://github.com/pybind/pybind11). Installing it compiles the native module, so CMake and a C++14 compiler are required. On Windows, MinGW-w64 is the default compiler: `gcc` and `mingw32-make` must be in the `PATH`.
+The Python package wraps the C++ library with [pybind11](https://github.com/pybind/pybind11).
+
+- Install the package from PyPI. Wheels are provided for Windows, Linux and macOS, so no compiler is needed:
+
+```bash
+pip install SerialMuxProt
+```
+
+Installing from source compiles the native module, so CMake and a C++14 compiler are required. This is needed for other limits than the default ones, or on a platform without a wheel. On Windows, MinGW-w64 is the default compiler: `gcc` and `mingw32-make` must be in the `PATH`.
 
 - Install the package from the root of the repository using `pip`:
 
