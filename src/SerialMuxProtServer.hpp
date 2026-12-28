@@ -705,16 +705,24 @@ private:
 
     /**
      * Change the current sync state.
+     * The event callbacks are called if the state changes.
      *
      * @param[in] isSynced New sync state.
      */
     void setSyncedState(bool isSynced)
     {
+        const bool hasChanged = (m_isSynced != isSynced);
+
         /* Set new synced state. */
         m_isSynced = isSynced;
 
-        /* Notify the user is callback is registered. */
-        if (true == m_isSynced)
+        /* Notify the user is callback is registered. Only a change of the state is an event. */
+        if (false == hasChanged)
+        {
+            /* Nothing to notify. */
+            ;
+        }
+        else if (true == m_isSynced)
         {
             if (nullptr != m_onSynced)
             {
