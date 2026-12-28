@@ -1,5 +1,8 @@
 .pio
 .vscode
 build
+dist
+__pycache__
+.pytest_cache
 null.o
 _codeql_detected_source_root

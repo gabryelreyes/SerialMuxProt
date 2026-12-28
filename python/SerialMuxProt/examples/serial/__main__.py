@@ -61,7 +61,7 @@ def millis() -> int:
     return current_time - START_TIME
 
 
-def callback_timestamp(payload: bytearray) -> None:
+def callback_timestamp(payload: bytes) -> None:
     """ Callback of TIMESTAMP Channel """
 
     print(payload.hex())
